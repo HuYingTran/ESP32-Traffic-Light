@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <title>ESP32 Traffic Light</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body { font-family: Arial, sans-serif; margin: 0; padding: 0; background: #f0f2f5; }
+    h1 { background: #1976d2; color: #fff; margin: 0; padding: 12px 16px; font-size: 20px; }
+    .topbar { background: #1976d2; color: #fff; display: flex; align-items: center; justify-content: space-between; padding: 10px 18px; box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
+    .topbar-title { font-size: 18px; font-weight: 600; }
+    .topbar-sub { font-size: 11px; opacity: 0.85; }
+    .nav-tabs { background: #1565c0; display: flex; overflow-x: auto; }
+    .nav-tab { flex: 1; text-align: center; padding: 8px 6px; font-size: 13px; color: #cfd8dc; cursor: pointer; border-bottom: 3px solid transparent; white-space: nowrap; }
+    .nav-tab.active { color: #fff; border-bottom-color: #ffca28; background: #0d47a1; }
+
+    .container { padding: 16px; max-width: 920px; margin: 0 auto; }
+    .card { background: #fff; border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,0.15); }
+    .card h2 { margin: 0 0 8px 0; font-size: 16px; }
+    .row { margin-bottom: 8px; }
+    label { display: block; margin-bottom: 4px; font-size: 14px; }
+    input, select { width: 100%; padding: 6px 8px; margin-bottom: 6px; box-sizing: border-box; }
+    button { padding: 8px 10px; margin: 2px 0; border: none; border-radius: 4px; background: #1976d2; color: #fff; cursor: pointer; font-size: 14px; }
+    button.secondary { background: #388e3c; }
+    button.danger { background: #d32f2f; }
+    button:active { opacity: 0.8; }
+    .status { font-size: 13px; min-height: 18px; margin-top: 4px; }
+    .small { font-size: 12px; color: #555; }
+
+    /* Mô phỏng cột đèn giao thông */
+    .traffic-wrapper { display: flex; justify-content: space-around; gap: 12px; margin-top: 8px; flex-wrap: wrap; }
+    .traffic-column { width: 120px; background: #333; border-radius: 10px; padding: 10px 10px 14px 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.35); color: #fff; text-align: center; margin-bottom: 10px; }
+    .traffic-label { font-size: 13px; margin-bottom: 6px; }
+    .traffic-meta { font-size: 11px; line-height: 1.4; color: #cfd8dc; min-height: 30px; margin-bottom: 4px; }
+    .bulb { width: 30px; height: 30px; border-radius: 50%; margin: 6px auto; background: #111; opacity: 0.2; border: 2px solid rgba(255,255,255,0.1); transition: opacity 0.2s ease, box-shadow 0.2s ease; }
+    .bulb.red.on { background: #f44336; opacity: 1; box-shadow: 0 0 8px rgba(244,67,54,0.8); }
+    .bulb.yellow.on { background: #ffeb3b; opacity: 1; box-shadow: 0 0 8px rgba(255,235,59,0.8); }
+    .bulb.green.on { background: #4caf50; opacity: 1; box-shadow: 0 0 8px rgba(76,175,80,0.85); }
+    .phase-hint { font-size: 12px; color: #444; margin-top: 6px; }
+    .coord-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .dashboard-map-card { margin-top: 12px; }
+    .map-panel-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .map-chip { display: inline-block; padding: 3px 8px; border-radius: 999px; background: #e3f2fd; color: #1565c0; font-size: 11px; font-weight: 600; }
+    .info-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .config-actions { margin-top: 10px; display: flex; justify-content: flex-end; }
+    .map-toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .map-toolbar button { margin: 0; }
+    .map-status { font-size: 12px; margin-top: 8px; min-height: 16px; color: #455a64; }
+    .coord-preview { margin-top: 8px; padding: 8px 10px; background: #f7fafc; border: 1px solid #d8e3ea; border-radius: 6px; font-size: 13px; color: #37474f; }
+    #map { height: 320px; margin-top: 10px; border-radius: 10px; overflow: hidden; border: 1px solid #d8e3ea; }
+    #dashboardMap { height: 220px; margin-top: 8px; border-radius: 10px; overflow: hidden; border: 1px solid #d8e3ea; }
+
+    @media (max-width: 640px) {
+      .coord-grid { grid-template-columns: 1fr; }
+      .info-grid { grid-template-columns: 1fr; }
+      .traffic-wrapper { flex-direction: column; align-items: center; }
+      .traffic-column { width: 100%; max-width: 220px; }
+      #map { height: 260px; }
+      #dashboardMap { height: 200px; }
+    }
+
+    /* Popup quét WiFi */
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.4); display: none; align-items: center; justify-content: center; z-index: 1000; }
+    .modal { background: #fff; border-radius: 8px; max-width: 420px; width: calc(100% - 32px); box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
+    .modal-header { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid #eee; }
+    .modal-title { font-size: 15px; font-weight: 600; }
+    .modal-close { border: none; background: transparent; font-size: 18px; cursor: pointer; line-height: 1; }
+    .modal-body { max-height: 260px; overflow-y: auto; padding: 8px 14px 12px 14px; font-size: 13px; }
+    .wifi-item { padding: 4px 2px; cursor: pointer; border-bottom: 1px solid #f0f0f0; }
+    .wifi-item:hover { background: #e3f2fd; }
+    .wifi-note { font-size: 11px; color: #388e3c; margin-left: 6px; }
+  </style>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <div class="topbar-title" id="intersectionTitle">ESP32 Traffic Light</div>
+      <div class="topbar-sub" id="intersectionSubtitle">Trang quản trị thiết bị (router-style)</div>
+    </div>
+    <div class="topbar-sub" id="ipLabel">&nbsp;</div>
+  </div>
+  <div class="nav-tabs">
+    <div class="nav-tab active" data-page="dashboard">Tổng quan</div>
+    <div class="nav-tab" data-page="control">Điều khiển đèn</div>
+    <div class="nav-tab" data-page="config">Cài đặt &amp; Bản đồ</div>
+  </div>
+
+  <div class="container">
+    <!-- Trang: Tổng quan -->
+    <div class="page" id="page-dashboard" style="display:block;">
+      <div class="card">
+      <h2 id="dashboardStatusTitle">Trạng thái hiện tại</h2>
+      <div class="row">Pha: <strong id="phase">...</strong></div>
+      <div class="row">Thời gian còn lại: <strong id="remaining">...</strong> ms</div>
+      <div class="row">Hồ sơ: <strong id="profile">...</strong></div>
+      <div class="row">Hướng ưu tiên: <strong id="direction">...</strong></div>
+      <div class="row small">Tải lại trang nếu bạn vừa reset ESP32.</div>
+      <div class="status" id="statusMsg"></div>
+      <div class="traffic-wrapper">
+        <div class="traffic-column">
+          <div class="traffic-label" id="label-direction-1">Hướng 1</div>
+          <div class="traffic-meta" id="label-direction-1-meta"></div>
+          <div id="d1-red" class="bulb red"></div>
+          <div id="d1-yellow" class="bulb yellow"></div>
+          <div id="d1-green" class="bulb green"></div>
+        </div>
+        <div class="traffic-column">
+          <div class="traffic-label" id="label-direction-2">Hướng 2</div>
+          <div class="traffic-meta" id="label-direction-2-meta"></div>
+          <div id="d2-red" class="bulb red"></div>
+          <div id="d2-yellow" class="bulb yellow"></div>
+          <div id="d2-green" class="bulb green"></div>
+        </div>
+        <div class="traffic-column">
+          <div class="traffic-label" id="label-direction-3">Hướng 3</div>
+          <div class="traffic-meta" id="label-direction-3-meta"></div>
+          <div id="d3-red" class="bulb red"></div>
+          <div id="d3-yellow" class="bulb yellow"></div>
+          <div id="d3-green" class="bulb green"></div>
+        </div>
+        <div class="traffic-column">
+          <div class="traffic-label" id="label-direction-4">Hướng 4</div>
+          <div class="traffic-meta" id="label-direction-4-meta"></div>
+          <div id="d4-red" class="bulb red"></div>
+          <div id="d4-yellow" class="bulb yellow"></div>
+          <div id="d4-green" class="bulb green"></div>
+        </div>
+      </div>
+      <div class="phase-hint">Các bóng sẽ đổi màu theo pha A_GREEN, A_YELLOW, ALL_RED, B_GREEN, B_YELLOW.</div>
+      </div>
+
+      <div class="card dashboard-map-card">
+        <div class="map-panel-title">
+          <h2 id="dashboardMapTitle">Vị trí nút giao</h2>
+          <span class="map-chip">Tổng quan</span>
+        </div>
+        <div class="small" id="dashboardMapHelp">Xem nhanh vị trí đang lưu của thiết bị ngay tại trang tổng quan.</div>
+        <div class="coord-preview" id="dashboardCoordPreview">Chưa có tọa độ được chọn.</div>
+        <div id="dashboardMap"></div>
+      </div>
+    </div>
+
+    <!-- Trang: Điều khiển đèn -->
+    <div class="page" id="page-control" style="display:none;">
+      <div class="card">
+        <h2>Chế độ hoạt động</h2>
+        <p class="small">
+          <strong>Chạy tự động</strong>: ESP tự xoay vòng các pha theo kịch bản đang chọn.<br>
+          <strong>Điều khiển thủ công bằng tay</strong>: dùng phần "Mở tay một nhóm đèn" bên dưới, sau thời gian cấu hình hệ thống sẽ tự quay lại chế độ tự động.<br>
+          <strong>Chạy theo kịch bản</strong>: chọn một trong các trạng thái "Bình thường / Cao điểm / Ban đêm" trong thẻ "Kịch bản hoạt động" ngay phía dưới.
+        </p>
+      </div>
+
+      <div class="card">
+        <h2>Kịch bản hoạt động</h2>
+        <div class="small">Các trạng thái: Bình thường, Cao điểm (ưu tiên), Ban đêm.</div>
+        <button onclick="setProfile(0)">Bình thường</button>
+        <button onclick="setProfile(1)" class="secondary">Cao điểm (ưu tiên)</button>
+        <button onclick="setProfile(2)" class="secondary">Ban đêm</button>
+      </div>
+
+      <div class="card">
+        <h2>Kéo dài pha xanh hiện tại</h2>
+        <label for="extendMs">Thời gian thêm (ms)</label>
+        <input id="extendMs" type="number" value="3000" min="0" step="500">
+        <button onclick="extendGreen()">Kéo dài</button>
+      </div>
+
+      <div class="card">
+        <h2>Mở tay một nhóm đèn</h2>
+        <label for="group">Nhóm (0-5)</label>
+        <input id="group" type="number" value="0" min="0" max="5">
+
+        <label for="color">Màu</label>
+        <select id="color">
+          <option value="G">Xanh (G)</option>
+          <option value="Y">Vàng (Y)</option>
+          <option value="R">Đỏ (R)</option>
+        </select>
+
+        <label for="manualMs">Thời gian (ms)</label>
+        <input id="manualMs" type="number" value="5000" min="0" step="500">
+
+        <button onclick="manualOpen()">Thực hiện</button>
+      </div>
+    </div>
+
+    <!-- Trang: Cài đặt & Bản đồ -->
+    <div class="page" id="page-config" style="display:none;">
+      <div class="card">
+        <h2>Tên nút giao &amp; hướng đi</h2>
+        <label for="intersectionName">Tên nút giao</label>
+        <input id="intersectionName" type="text" placeholder="Ví dụ: Ngã tư Nguyễn Huệ - Lê Lợi">
+
+        <div class="info-grid">
+          <div>
+            <label for="directionA1Name">Tên hướng 1</label>
+            <input id="directionA1Name" type="text" placeholder="Ví dụ: Bắc → Nam">
+          </div>
+          <div>
+            <label for="directionA2Name">Tên hướng 2</label>
+            <input id="directionA2Name" type="text" placeholder="Ví dụ: Nam → Bắc">
+          </div>
+          <div>
+            <label for="directionB1Name">Tên hướng 3</label>
+            <input id="directionB1Name" type="text" placeholder="Ví dụ: Đông → Tây">
+          </div>
+          <div>
+            <label for="directionB2Name">Tên hướng 4</label>
+            <input id="directionB2Name" type="text" placeholder="Ví dụ: Tây → Đông">
+          </div>
+        </div>
+
+        <div class="small">Tên này sẽ hiển thị ở trang tổng quan, bản đồ và cột đèn giao thông cho đủ cả 4 hướng.</div>
+        <div class="config-actions">
+          <button type="button" class="secondary" onclick="saveNamingConfig()">Lưu tên nút giao</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Cài đặt Internet</h2>
+        <div class="row">
+          <label for="netModeSelect">Chế độ kết nối</label>
+          <select id="netModeSelect" onchange="updateInternetModeUI(this.value)">
+            <option value="wifi_only">Chỉ WiFi</option>
+            <option value="sim_only">Chỉ SIM 4G</option>
+            <option value="prefer_wifi" selected>Ưu tiên WiFi</option>
+          </select>
+        </div>
+
+        <div id="wifi-settings">
+          <label for="wifiSsid">SSID WiFi</label>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <input id="wifiSsid" type="text" placeholder="Tên WiFi" style="flex:1;">
+            <button type="button" onclick="scanWifi()">Quét WiFi</button>
+          </div>
+
+          <label for="wifiPass">Mật khẩu WiFi</label>
+          <input id="wifiPass" type="password" placeholder="Mật khẩu WiFi">
+
+          <div class="small" id="knownWifiList"></div>
+        </div>
+
+        <div id="sim-settings" style="display:none;">
+          <label for="simApn">APN SIM 4G</label>
+          <input id="simApn" type="text" placeholder="Ví dụ: internet">
+
+          <label for="simUser">User</label>
+          <input id="simUser" type="text" placeholder="Tùy nhà mạng">
+
+          <label for="simPass">Password</label>
+          <input id="simPass" type="password" placeholder="Tùy nhà mạng">
+        </div>
+
+        <div class="config-actions">
+          <button type="button" class="secondary" onclick="saveInternetConfig()">Lưu cấu hình Internet</button>
+        </div>
+        <div class="small">Hiện tại thiết bị vẫn dùng WiFi để vào mạng; cấu hình SIM 4G và chế độ ưu tiên sẽ dùng cho bản nâng cấp phần cứng.</div>
+      </div>
+
+      <div class="card">
+        <h2>Vị trí trên bản đồ</h2>
+        <div class="coord-grid">
+          <div>
+            <label for="lat">Vĩ độ (lat)</label>
+            <input id="lat" type="number" step="0.000001" placeholder="Ví dụ: 10.123456">
+          </div>
+          <div>
+            <label for="lon">Kinh độ (lon)</label>
+            <input id="lon" type="number" step="0.000001" placeholder="Ví dụ: 106.123456">
+          </div>
+        </div>
+
+        <div class="map-toolbar">
+          <button type="button" onclick="applyCoordinatesFromInputs()">Cập nhật từ tọa độ</button>
+          <button type="button" class="secondary" onclick="useMyLocation()">Lấy vị trí hiện tại</button>
+          <button type="button" class="secondary" onclick="openInMaps()">Mở Google Maps</button>
+        </div>
+
+        <div class="coord-preview" id="coordPreview">Chưa có tọa độ được chọn.</div>
+        <div class="map-status" id="mapStatus">Có thể click lên bản đồ hoặc kéo ghim để đổi vị trí.</div>
+
+        <div id="map"></div>
+
+        <div class="config-actions">
+          <button type="button" class="secondary" onclick="saveLocationConfig()">Lưu vị trí bản đồ</button>
+        </div>
+
+        <div class="small">Click lên bản đồ, kéo ghim, hoặc nhập trực tiếp tọa độ để chọn vị trí nút giao thông.</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    var map;
+    var marker;
+    var dashboardMap;
+    var dashboardMarker;
+    var knownWifiArr = [];
+    var savedWifiSsid = '';
+    var savedWifiPass = '';
+    var currentConfig = {
+      intersectionName: 'ESP32 Traffic Light',
+      directionA1Name: 'Hướng 1',
+      directionA2Name: 'Hướng 2',
+      directionB1Name: 'Hướng 3',
+      directionB2Name: 'Hướng 4'
+    };
+
+    function getDirectionName(idx) {
+      if (idx === 1) return currentConfig.directionA1Name || 'Hướng 1';
+      if (idx === 2) return currentConfig.directionA2Name || 'Hướng 2';
+      if (idx === 3) return currentConfig.directionB1Name || 'Hướng 3';
+      if (idx === 4) return currentConfig.directionB2Name || 'Hướng 4';
+      return 'Hướng ' + idx;
+    }
+
+    function getDirectionLabel(code) {
+      if (code === 'A') return getAxisLabel('A');
+      if (code === 'B') return getAxisLabel('B');
+      return code || '---';
+    }
+
+    function applyNaming(config) {
+      currentConfig.intersectionName = config.intersectionName || 'ESP32 Traffic Light';
+      currentConfig.directionA1Name = config.directionA1Name || 'Hướng 1';
+      currentConfig.directionA2Name = config.directionA2Name || 'Hướng 2';
+      currentConfig.directionB1Name = config.directionB1Name || 'Hướng 3';
+      currentConfig.directionB2Name = config.directionB2Name || 'Hướng 4';
+
+      var title = document.getElementById('intersectionTitle');
+      if (title) title.textContent = currentConfig.intersectionName;
+
+      var subtitle = document.getElementById('intersectionSubtitle');
+      if (subtitle) subtitle.textContent =
+        (currentConfig.directionA1Name || 'Hướng 1') + ' • ' +
+        (currentConfig.directionA2Name || 'Hướng 2') + ' • ' +
+        (currentConfig.directionB1Name || 'Hướng 3') + ' • ' +
+        (currentConfig.directionB2Name || 'Hướng 4');
+
+      var statusTitle = document.getElementById('dashboardStatusTitle');
+      if (statusTitle) statusTitle.textContent = 'Trạng thái hiện tại - ' + currentConfig.intersectionName;
+
+      var mapTitle = document.getElementById('dashboardMapTitle');
+      if (mapTitle) mapTitle.textContent = 'Vị trí - ' + currentConfig.intersectionName;
+
+      var mapHelp = document.getElementById('dashboardMapHelp');
+      if (mapHelp) mapHelp.textContent = 'Xem nhanh vị trí đang lưu của ' + currentConfig.intersectionName + ' ngay tại trang tổng quan.';
+
+      for (let i = 1; i <= 4; ++i) {
+        let label = document.getElementById('label-direction-' + i);
+        if (label) label.textContent = getDirectionName(i);
+        let meta = document.getElementById('label-direction-' + i + '-meta');
+        if (meta) meta.textContent = '';
+      }
+    }
+
+    function setPage(name) {
+      // Ẩn/hiện trang
+      var pages = document.querySelectorAll('.page');
+      pages.forEach(function (p) { p.style.display = 'none'; });
+      var activePage = document.getElementById('page-' + name);
+      if (activePage) activePage.style.display = 'block';
+
+      // Đổi tab active
+      var tabs = document.querySelectorAll('.nav-tab');
+      tabs.forEach(function (tab) {
+        var page = tab.getAttribute('data-page');
+        if (page === name) tab.classList.add('active');
+        else tab.classList.remove('active');
+      });
+
+      if (name === 'config') {
+        setTimeout(function () {
+          if (map && typeof map.invalidateSize === 'function') {
+            map.invalidateSize();
+          }
+        }, 120);
+      } else if (name === 'dashboard') {
+        setTimeout(function () {
+          if (dashboardMap && typeof dashboardMap.invalidateSize === 'function') {
+            dashboardMap.invalidateSize();
+          }
+        }, 120);
+      }
+    }
+
+    function initNav() {
+      var tabs = document.querySelectorAll('.nav-tab');
+      tabs.forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          var page = tab.getAttribute('data-page');
+          if (page) setPage(page);
+        });
+      });
+      // Trang mặc định
+      setPage('dashboard');
+    }
+
+    function showStatus(msg, isError) {
+      var el = document.getElementById('statusMsg');
+      el.textContent = msg || '';
+      el.style.color = isError ? 'red' : 'green';
+    }
+
+    function setBulb(id, on) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      if (on) el.classList.add('on');
+      else el.classList.remove('on');
+    }
+
+    // Cập nhật hiển thị cột đèn theo pha logic từ /status
+    // Cập nhật hiển thị 4 cột đèn theo pha
+    function updateLights(phase) {
+      // Tắt tất cả trước
+      ['d1-red','d1-yellow','d1-green','d2-red','d2-yellow','d2-green','d3-red','d3-yellow','d3-green','d4-red','d4-yellow','d4-green'].forEach(function(id){ setBulb(id, false); });
+
+      // Mapping pha sang 4 hướng (ví dụ, cần chỉnh lại theo logic thực tế)
+      switch (phase) {
+        case 'A_GREEN':
+          setBulb('d1-green', true); setBulb('d2-green', true);
+          setBulb('d3-red', true); setBulb('d4-red', true);
+          break;
+        case 'A_YELLOW':
+          setBulb('d1-yellow', true); setBulb('d2-yellow', true);
+          setBulb('d3-red', true); setBulb('d4-red', true);
+          break;
+        case 'B_GREEN':
+          setBulb('d3-green', true); setBulb('d4-green', true);
+          setBulb('d1-red', true); setBulb('d2-red', true);
+          break;
+        case 'B_YELLOW':
+          setBulb('d3-yellow', true); setBulb('d4-yellow', true);
+          setBulb('d1-red', true); setBulb('d2-red', true);
+          break;
+        case 'ALL_RED_A_TO_B':
+        case 'ALL_RED_B_TO_A':
+        default:
+          setBulb('d1-red', true); setBulb('d2-red', true); setBulb('d3-red', true); setBulb('d4-red', true);
+          break;
+      }
+    }
+  <!-- Đăng nhập -->
+  <div id="loginModal" style="position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,0.18);display:flex;align-items:center;justify-content:center;">
+    <form id="loginForm" style="background:#fff;padding:28px 28px 18px 28px;border-radius:10px;box-shadow:0 4px 24px rgba(0,0,0,0.18);min-width:320px;max-width:90vw;display:flex;flex-direction:column;gap:14px;">
+      <h2 style="margin:0 0 8px 0;font-size:20px;text-align:center;color:#1976d2;">Đăng nhập quản trị</h2>
+      <input id="loginPassword" type="password" placeholder="Nhập mật khẩu quản trị" style="padding:8px 10px;font-size:15px;border-radius:6px;border:1px solid #b0bec5;outline:none;">
+      <div id="loginError" style="color:#d32f2f;font-size:13px;min-height:18px;text-align:center;"></div>
+      <button type="submit" style="background:#1976d2;color:#fff;padding:8px 0;border:none;border-radius:6px;font-size:16px;cursor:pointer;">Đăng nhập</button>
+    </form>
+  </div>
+
+    function refreshStatus() {
+      fetch('/status')
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          document.getElementById('phase').textContent = data.phase;
+          document.getElementById('remaining').textContent = data.remainingMs;
+          document.getElementById('profile').textContent = data.profile;
+          document.getElementById('direction').textContent = getDirectionLabel(data.preferredDirection);
+          updateLights(data.phase);
+        })
+        .catch(function () {
+          showStatus('Không lấy được trạng thái /status', true);
+        });
+    }
+
+    function setProfile(id) {
+      fetch('/setProfile?id=' + id)
+        .then(function (r) { return r.text(); })
+        .then(function (t) {
+          showStatus('Đã đặt hồ sơ ' + id + ': ' + t, t !== 'OK');
+          refreshStatus();
+        })
+        .catch(function () { showStatus('Lỗi gọi /setProfile', true); });
+    }
+
+    function extendGreen() {
+      var ms = document.getElementById('extendMs').value || 0;
+      fetch('/extendGreen?ms=' + ms)
+        .then(function (r) { return r.text(); })
+        .then(function (t) {
+          showStatus('extendGreen: ' + t, t !== 'OK');
+          refreshStatus();
+        })
+        .catch(function () { showStatus('Lỗi gọi /extendGreen', true); });
+    }
+
+    function manualOpen() {
+      var g = document.getElementById('group').value || 0;
+      var c = document.getElementById('color').value;
+      var ms = document.getElementById('manualMs').value || 0;
+      var url = '/manualOpen?group=' + g + '&color=' + c + '&ms=' + ms;
+      fetch(url)
+        .then(function (r) { return r.text(); })
+        .then(function (t) {
+          showStatus('manualOpen: ' + t, t !== 'OK');
+        })
+        .catch(function () { showStatus('Lỗi gọi /manualOpen', true); });
+    }
+
+    function initDashboardMap(lat, lon) {
+      if (typeof window.L === 'undefined') {
+        return;
+      }
+
+      if (!dashboardMap) {
+        dashboardMap = L.map('dashboardMap', {
+          zoomControl: false,
+          dragging: false,
+          scrollWheelZoom: false,
+          doubleClickZoom: false,
+          boxZoom: false,
+          keyboard: false,
+          tap: false,
+          touchZoom: false
+        }).setView([lat, lon], 15);
+
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution: '&copy; OpenStreetMap contributors'
+        }).addTo(dashboardMap);
+
+        dashboardMarker = L.marker([lat, lon]).addTo(dashboardMap);
+      } else {
+        dashboardMap.setView([lat, lon], 15);
+      }
+
+      if (dashboardMarker) {
+        dashboardMarker.setLatLng([lat, lon]);
+      }
+
+      setTimeout(function () {
+        if (dashboardMap && typeof dashboardMap.invalidateSize === 'function') {
+          dashboardMap.invalidateSize();
+        }
+      }, 120);
+    }
+
+    function initMap(lat, lon) {
+      if (typeof window.L === 'undefined') {
+        setMapStatus('Chưa tải được thư viện bản đồ. Vui lòng tải lại trang.', true);
+        return;
+      }
+
+      if (!lat && !lon) {
+        // Nếu chưa có tọa độ, mặc định Hà Nội
+        lat = 21.0278;
+        lon = 105.8342;
+      }
+
+      if (!map) {
+        map = L.map('map', { zoomControl: true }).setView([lat, lon], 14);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution: '&copy; OpenStreetMap contributors'
+        }).addTo(map);
+
+        marker = L.marker([lat, lon], { draggable: true }).addTo(map);
+
+        map.on('click', function (e) {
+          updateMapLocation(e.latlng.lat, e.latlng.lng, true);
+        });
+
+        marker.on('dragend', function () {
+          var pos = marker.getLatLng();
+          updateMapLocation(pos.lat, pos.lng, false);
+          setMapStatus('Đã cập nhật vị trí từ thao tác kéo ghim.', false);
+        });
+
+        bindCoordinateInputs();
+      } else {
+        map.setView([lat, lon], 14);
+      }
+
+      initDashboardMap(lat, lon);
+      updateMapLocation(lat, lon, false);
+      setTimeout(function () {
+        if (map && typeof map.invalidateSize === 'function') {
+          map.invalidateSize();
+        }
+      }, 120);
+    }
+
+    function setMapStatus(msg, isError) {
+      var el = document.getElementById('mapStatus');
+      if (!el) return;
+      el.textContent = msg || '';
+      el.style.color = isError ? '#d32f2f' : '#455a64';
+    }
+
+    function syncCoordinatePreview(lat, lon) {
+      var preview = document.getElementById('coordPreview');
+      var dashboardPreview = document.getElementById('dashboardCoordPreview');
+      var text = 'Chưa có tọa độ được chọn.';
+      if (!preview) return;
+      if (!isFinite(lat) || !isFinite(lon)) {
+        preview.textContent = text;
+        if (dashboardPreview) dashboardPreview.textContent = text;
+        return;
+      }
+      var html =
+        '<strong>Tọa độ đang chọn:</strong> ' + lat.toFixed(6) + ', ' + lon.toFixed(6) +
+        '<br><span class="small">Nhấn “Mở Google Maps” để kiểm tra nhanh ngoài trình duyệt.</span>';
+      preview.innerHTML = html;
+      if (dashboardPreview) {
+        dashboardPreview.innerHTML =
+          '<strong>' + currentConfig.intersectionName + ':</strong> ' + lat.toFixed(6) + ', ' + lon.toFixed(6) +
+          '<br><span class="small">Có thể chỉnh chi tiết trong tab Cài đặt &amp; Bản đồ.</span>';
+      }
+    }
+
+    function updateMapLocation(lat, lon, recenter) {
+      lat = parseFloat(lat);
+      lon = parseFloat(lon);
+      if (!isFinite(lat) || !isFinite(lon)) return;
+
+      var latInput = document.getElementById('lat');
+      var lonInput = document.getElementById('lon');
+      if (latInput) latInput.value = lat.toFixed(6);
+      if (lonInput) lonInput.value = lon.toFixed(6);
+
+      syncCoordinatePreview(lat, lon);
+
+      if (marker) {
+        marker.setLatLng([lat, lon]);
+      }
+      if (dashboardMarker) {
+        dashboardMarker.setLatLng([lat, lon]);
+      }
+      if (map && recenter) {
+        map.setView([lat, lon], Math.max(map.getZoom(), 15));
+      }
+      if (dashboardMap) {
+        dashboardMap.setView([lat, lon], 15);
+      }
+    }
+
+    function bindCoordinateInputs() {
+      var latInput = document.getElementById('lat');
+      var lonInput = document.getElementById('lon');
+      if (!latInput || !lonInput || latInput.dataset.bound === '1') return;
+
+      function onChange() {
+        var lat = parseFloat(latInput.value);
+        var lon = parseFloat(lonInput.value);
+        if (!isFinite(lat) || !isFinite(lon)) return;
+        updateMapLocation(lat, lon, false);
+      }
+
+      latInput.addEventListener('change', onChange);
+      lonInput.addEventListener('change', onChange);
+      latInput.addEventListener('blur', onChange);
+      lonInput.addEventListener('blur', onChange);
+      latInput.dataset.bound = '1';
+    }
+
+    function applyCoordinatesFromInputs() {
+      var lat = parseFloat(document.getElementById('lat').value);
+      var lon = parseFloat(document.getElementById('lon').value);
+      if (!isFinite(lat) || !isFinite(lon)) {
+        setMapStatus('Tọa độ chưa hợp lệ. Hãy nhập đầy đủ lat và lon.', true);
+        return;
+      }
+      updateMapLocation(lat, lon, true);
+      setMapStatus('Đã cập nhật vị trí từ tọa độ nhập tay.', false);
+    }
+
+    function useMyLocation() {
+      if (!navigator.geolocation) {
+        setMapStatus('Trình duyệt không hỗ trợ lấy vị trí hiện tại.', true);
+        return;
+      }
+
+      setMapStatus('Đang lấy vị trí hiện tại...', false);
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        updateMapLocation(pos.coords.latitude, pos.coords.longitude, true);
+        setMapStatus('Đã lấy vị trí hiện tại của trình duyệt.', false);
+      }, function () {
+        setMapStatus('Không lấy được vị trí hiện tại. Hãy kiểm tra quyền truy cập vị trí.', true);
+      }, {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 0
+      });
+    }
+
+    function openInMaps() {
+      var lat = parseFloat(document.getElementById('lat').value);
+      var lon = parseFloat(document.getElementById('lon').value);
+      if (!isFinite(lat) || !isFinite(lon)) {
+        setMapStatus('Chưa có tọa độ để mở bản đồ ngoài.', true);
+        return;
+      }
+      window.open('https://www.google.com/maps?q=' + encodeURIComponent(lat + ',' + lon), '_blank');
+    }
+
+    function updateInternetModeUI(mode) {
+      var wifiBox = document.getElementById('wifi-settings');
+      var simBox  = document.getElementById('sim-settings');
+      // "sim_only" hiển thị cấu hình SIM, các chế độ còn lại hiển thị WiFi
+      if (mode === 'sim_only') {
+        if (wifiBox) wifiBox.style.display = 'none';
+        if (simBox)  simBox.style.display  = 'block';
+      } else {
+        if (wifiBox) wifiBox.style.display = 'block';
+        if (simBox)  simBox.style.display  = 'none';
+      }
+    }
+
+    function loadConfig() {
+      fetch('/getConfig')
+        .then(function (r) { return r.json(); })
+        .then(function (cfg) {
+          // Internet
+          var mode = cfg.netMode || 'prefer_wifi';
+          // Tương thích với giá trị cũ
+          if (mode === 'wifi') mode = 'wifi_only';
+          if (mode === '4g')   mode = 'sim_only';
+          var sel = document.getElementById('netModeSelect');
+          if (sel) sel.value = mode;
+          updateInternetModeUI(mode);
+
+          document.getElementById('wifiSsid').value = cfg.wifiSsid || '';
+          if (typeof cfg.wifiPass === 'string') {
+            document.getElementById('wifiPass').value = cfg.wifiPass;
+          }
+          savedWifiSsid = cfg.wifiSsid || '';
+          savedWifiPass = cfg.wifiPass || '';
+          // Hiển thị danh sách WiFi đã từng kết nối
+          if (typeof cfg.knownWifi === 'string' && cfg.knownWifi.length > 0) {
+            var knownDiv = document.getElementById('knownWifiList');
+            if (knownDiv) {
+              knownWifiArr = cfg.knownWifi.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+              knownDiv.innerHTML = 'WiFi đã từng kết nối: ' + knownWifiArr.map(function (ssid) {
+                var note = (ssid === savedWifiSsid && savedWifiPass.length > 0) ? ' <span class="wifi-note">(đã lưu mật khẩu)</span>' : '';
+                return '<span style="display:inline-block;margin:2px 4px;padding:2px 6px;border-radius:10px;background:#e3f2fd;cursor:pointer;" onclick="selectWifi(\'' + ssid.replace(/'/g, "\'") + '\')">' + ssid + note + '</span>';
+              }).join('');
+            }
+          }
+          if (typeof cfg.simApn === 'string') {
+            document.getElementById('simApn').value = cfg.simApn;
+          }
+          if (typeof cfg.simUser === 'string') {
+            document.getElementById('simUser').value = cfg.simUser;
+          }
+          if (typeof cfg.simPass === 'string') {
+            document.getElementById('simPass').value = cfg.simPass;
+          }
+
+          document.getElementById('intersectionName').value = cfg.intersectionName || '';
+          document.getElementById('directionA1Name').value = cfg.directionA1Name || cfg.directionAName || '';
+          document.getElementById('directionA2Name').value = cfg.directionA2Name || '';
+          document.getElementById('directionB1Name').value = cfg.directionB1Name || cfg.directionBName || '';
+          document.getElementById('directionB2Name').value = cfg.directionB2Name || '';
+          applyNaming(cfg);
+
+          // Vị trí
+          if (typeof cfg.lat === 'number') {
+            document.getElementById('lat').value = cfg.lat.toFixed(6);
+          }
+          if (typeof cfg.lon === 'number') {
+            document.getElementById('lon').value = cfg.lon.toFixed(6);
+          }
+
+          var lat = parseFloat(cfg.lat) || 0;
+          var lon = parseFloat(cfg.lon) || 0;
+          initMap(lat, lon);
+        })
+        .catch(function () {
+          showStatus('Không lấy được /getConfig', true);
+          initMap(0, 0);
+        });
+    }
+
+    function saveConfigFields(params, successMessage) {
+      var url = '/setConfig?' + Object.keys(params).map(function (key) {
+        return encodeURIComponent(key) + '=' + encodeURIComponent(params[key]);
+      }).join('&');
+
+      fetch(url)
+        .then(function (r) { return r.text(); })
+        .then(function (t) {
+          showStatus(successMessage + ': ' + t, t !== 'OK');
+        })
+        .catch(function () { showStatus('Lỗi gọi /setConfig', true); });
+    }
+
+    function saveNamingConfig() {
+      var intersectionName = document.getElementById('intersectionName').value || '';
+      var directionA1Name = document.getElementById('directionA1Name').value || '';
+      var directionA2Name = document.getElementById('directionA2Name').value || '';
+      var directionB1Name = document.getElementById('directionB1Name').value || '';
+      var directionB2Name = document.getElementById('directionB2Name').value || '';
+
+      applyNaming({
+        intersectionName: intersectionName,
+        directionA1Name: directionA1Name,
+        directionA2Name: directionA2Name,
+        directionB1Name: directionB1Name,
+        directionB2Name: directionB2Name
+      });
+
+      saveConfigFields({
+        intersectionName: intersectionName,
+        directionA1Name: directionA1Name,
+        directionA2Name: directionA2Name,
+        directionB1Name: directionB1Name,
+        directionB2Name: directionB2Name
+      }, 'Lưu tên nút giao');
+    }
+
+    function saveInternetConfig() {
+      var mode = document.getElementById('netModeSelect').value || 'prefer_wifi';
+      var wifi = document.getElementById('wifiSsid').value || '';
+      var pass = document.getElementById('wifiPass').value || '';
+      var apn  = document.getElementById('simApn').value || '';
+      var sUser = document.getElementById('simUser').value || '';
+      var sPass = document.getElementById('simPass').value || '';
+
+      saveConfigFields({
+        mode: mode,
+        wifi: wifi,
+        pass: pass,
+        apn: apn,
+        simUser: sUser,
+        simPass: sPass
+      }, 'Lưu cấu hình Internet');
+    }
+
+    function saveLocationConfig() {
+      var lat = document.getElementById('lat').value || '';
+      var lon = document.getElementById('lon').value || '';
+      saveConfigFields({
+        lat: lat,
+        lon: lon
+      }, 'Lưu vị trí bản đồ');
+    }
+
+    function selectWifi(ssid) {
+      var inp = document.getElementById('wifiSsid');
+      if (inp) inp.value = ssid;
+      if (ssid === savedWifiSsid && savedWifiPass.length > 0) {
+        var passInp = document.getElementById('wifiPass');
+        if (passInp) passInp.value = savedWifiPass;
+      }
+    }
+
+    function openWifiModal() {
+      var m = document.getElementById('wifiScanModal');
+      if (m) m.style.display = 'flex';
+    }
+
+    function closeWifiModal() {
+      var m = document.getElementById('wifiScanModal');
+      if (m) m.style.display = 'none';
+    }
+
+    function scanWifi() {
+      openWifiModal();
+      var scanDiv = document.getElementById('wifiScanList');
+      if (scanDiv) scanDiv.textContent = 'Đang quét WiFi...';
+      fetch('/scanWifi')
+        .then(function (r) { return r.json(); })
+        .then(function (list) {
+          if (!Array.isArray(list)) { throw new Error('invalid'); }
+          var html = '';
+          if (list.length === 0) {
+            html = 'Không tìm thấy mạng WiFi nào.';
+          } else {
+            html = list.map(function (item) {
+              var ssid = item.ssid || '';
+              var rssi = item.rssi || 0;
+              var strength = rssi > -60 ? 'mạnh' : (rssi > -75 ? 'trung bình' : 'yếu');
+              var saved = (ssid === savedWifiSsid && savedWifiPass.length > 0);
+              return '<div class="wifi-item" onclick="selectWifi(\'' + ssid.replace(/'/g, "\'") + '\'); closeWifiModal();">' +
+                     '<strong>' + ssid + '</strong> (' + rssi + ' dBm, ' + strength + ')' +
+                     (saved ? '<span class="wifi-note">đã lưu mật khẩu</span>' : '') +
+                     '</div>';
+            }).join('');
+          }
+          if (scanDiv) scanDiv.innerHTML = html;
+        })
+        .catch(function () {
+          if (scanDiv) scanDiv.textContent = 'Lỗi quét WiFi /scanWifi';
+        });
+    }
+
+    function initializeApp() {
+      // Ẩn UI nếu chưa đăng nhập
+      document.body.style.overflow = 'hidden';
+      document.getElementById('loginModal').style.display = 'flex';
+
+      function unlockUI() {
+        document.getElementById('loginModal').style.display = 'none';
+        document.body.style.overflow = '';
+        refreshStatus();
+        setInterval(refreshStatus, 1000);
+        loadConfig();
+        initNav();
+      }
+
+      document.getElementById('loginForm').onsubmit = function(e) {
+        e.preventDefault();
+        var pw = document.getElementById('loginPassword').value;
+        var err = document.getElementById('loginError');
+        // Đổi mật khẩu này cho phù hợp thực tế
+        if (pw === 'esp32admin') {
+          unlockUI();
+        } else {
+          err.textContent = 'Sai mật khẩu!';
+        }
+      };
+    }
+
+    window.addEventListener('load', initializeApp);
+  </script>
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin="">
+  </script>
+  <div id="wifiScanModal" class="modal-backdrop" onclick="if(event.target===this) closeWifiModal();">
+    <div class="modal" onclick="event.stopPropagation();">
+      <div class="modal-header">
+        <div class="modal-title">WiFi xung quanh</div>
+        <button class="modal-close" onclick="closeWifiModal()">&times;</button>
+      </div>
+      <div class="modal-body" id="wifiScanList">
+        Đang quét WiFi...
+      </div>
+    </div>
+  </div>
+</body>
+</html>
