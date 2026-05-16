@@ -5,33 +5,114 @@
   <title>ESP32 Traffic Light</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <style>
-    body { font-family: Arial, sans-serif; margin: 0; padding: 0; background: #f0f2f5; }
-    h1 { background: #1976d2; color: #fff; margin: 0; padding: 12px 16px; font-size: 20px; }
-    .topbar { background: #1976d2; color: #fff; display: flex; align-items: center; justify-content: space-between; padding: 10px 18px; box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
-    .topbar-title { font-size: 18px; font-weight: 600; }
-    .topbar-sub { font-size: 11px; opacity: 0.85; }
-    .nav-tabs { background: #1565c0; display: flex; overflow-x: auto; }
-    .nav-tab { flex: 1; text-align: center; padding: 8px 6px; font-size: 13px; color: #cfd8dc; cursor: pointer; border-bottom: 3px solid transparent; white-space: nowrap; }
-    .nav-tab.active { color: #fff; border-bottom-color: #ffca28; background: #0d47a1; }
+    :root {
+      --ink: #1f2a32;
+      --muted: #6b7a86;
+      --brand: #0f4c5c;
+      --brand-strong: #0b3843;
+      --accent: #f4b400;
+      --panel: #ffffff;
+      --panel-soft: #f6f7f9;
+      --shadow: 0 10px 30px rgba(15, 31, 41, 0.08);
+    }
 
-    .container { padding: 16px; max-width: 920px; margin: 0 auto; }
-    .card { background: #fff; border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,0.15); }
-    .card h2 { margin: 0 0 8px 0; font-size: 16px; }
+    body {
+      font-family: "Space Grotesk", "Segoe UI", sans-serif;
+      margin: 0;
+      padding: 0;
+      color: var(--ink);
+      background: radial-gradient(circle at 20% 20%, #f7f4ea, #eef1f4 35%, #e6ebef 70%, #dfe6ec 100%);
+    }
+
+    h1 { background: #1976d2; color: #fff; margin: 0; padding: 12px 16px; font-size: 20px; }
+    .topbar {
+      background: linear-gradient(120deg, var(--brand) 0%, #1f6f86 70%);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 22px;
+      box-shadow: 0 12px 24px rgba(5, 30, 40, 0.2);
+    }
+    .topbar-title {
+      font-family: "DM Serif Display", "Georgia", serif;
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: 0.4px;
+    }
+    .topbar-sub { font-size: 12px; opacity: 0.85; }
+    .nav-tabs { background: var(--brand-strong); display: flex; overflow-x: auto; }
+    .nav-tab { flex: 1; text-align: center; padding: 10px 6px; font-size: 13px; color: #c9d9df; cursor: pointer; border-bottom: 3px solid transparent; white-space: nowrap; }
+    .nav-tab.active { color: #fff; border-bottom-color: var(--accent); background: #09303a; }
+
+    .container { padding: 18px; max-width: 980px; margin: 0 auto; }
+    .card {
+      background: var(--panel);
+      border-radius: 16px;
+      padding: 16px 18px;
+      margin-bottom: 16px;
+      box-shadow: var(--shadow);
+      border: 1px solid rgba(15, 31, 41, 0.05);
+    }
+    .card h2 { margin: 0 0 10px 0; font-size: 17px; }
     .row { margin-bottom: 8px; }
     label { display: block; margin-bottom: 4px; font-size: 14px; }
-    input, select { width: 100%; padding: 6px 8px; margin-bottom: 6px; box-sizing: border-box; }
-    button { padding: 8px 10px; margin: 2px 0; border: none; border-radius: 4px; background: #1976d2; color: #fff; cursor: pointer; font-size: 14px; }
-    button.secondary { background: #388e3c; }
-    button.danger { background: #d32f2f; }
-    button:active { opacity: 0.8; }
-    .status { font-size: 13px; min-height: 18px; margin-top: 4px; }
-    .small { font-size: 12px; color: #555; }
+    input, select { width: 100%; padding: 8px 10px; margin-bottom: 6px; box-sizing: border-box; border-radius: 8px; border: 1px solid #d5dde3; }
+    button {
+      padding: 9px 12px;
+      margin: 2px 0;
+      border: none;
+      border-radius: 8px;
+      background: var(--brand);
+      color: #fff;
+      cursor: pointer;
+      font-size: 14px;
+      box-shadow: 0 8px 18px rgba(15, 76, 92, 0.18);
+    }
+    button.secondary { background: #2b7a78; }
+    button.danger { background: #b23a48; }
+    button:active { opacity: 0.85; }
+    .mode-btn.active { background: var(--accent); color: #1a1a1a; box-shadow: 0 0 0 2px rgba(244,180,0,0.35); }
+    .status { font-size: 13px; min-height: 18px; margin-top: 4px; color: var(--muted); }
+    .small { font-size: 12px; color: var(--muted); }
+
+    .dashboard-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 320px;
+      gap: 16px;
+      align-items: start;
+    }
+    .status-panel {
+      background: var(--panel-soft);
+      border-radius: 14px;
+      padding: 12px 14px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      border: 1px solid rgba(15, 31, 41, 0.06);
+    }
+    .status-item {
+      background: #fff;
+      border-radius: 12px;
+      padding: 10px 12px;
+      box-shadow: 0 4px 12px rgba(15, 31, 41, 0.06);
+    }
+    .status-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: #7f8f9a; }
+    .status-value { font-size: 16px; font-weight: 600; margin-top: 4px; }
+    .status-cta { font-size: 12px; color: var(--muted); margin-top: 8px; }
 
     /* Mô phỏng cột đèn giao thông */
-    .traffic-wrapper { display: flex; justify-content: space-around; gap: 12px; margin-top: 8px; flex-wrap: wrap; }
-    .traffic-column { width: 120px; background: #333; border-radius: 10px; padding: 10px 10px 14px 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.35); color: #fff; text-align: center; margin-bottom: 10px; }
+    .traffic-cross { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto auto auto; gap: 12px; margin-top: 8px; align-items: center; justify-items: center; }
+    .traffic-slot.north { grid-column: 2; grid-row: 1; }
+    .traffic-slot.south { grid-column: 2; grid-row: 3; }
+    .traffic-slot.west  { grid-column: 1; grid-row: 2; }
+    .traffic-slot.east  { grid-column: 3; grid-row: 2; }
+    .traffic-column { width: 120px; background: #333; border-radius: 10px; padding: 10px 10px 14px 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.35); color: #fff; text-align: center; }
     .traffic-label { font-size: 13px; margin-bottom: 6px; }
     .traffic-meta { font-size: 11px; line-height: 1.4; color: #cfd8dc; min-height: 30px; margin-bottom: 4px; }
+    .traffic-dual { display: flex; gap: 8px; justify-content: center; flex-wrap: nowrap; }
+    .traffic-group { background: #1f1f1f; border-radius: 8px; padding: 6px 6px 8px; min-width: 52px; }
+    .traffic-group-label { font-size: 10px; color: #cfd8dc; margin-bottom: 4px; }
     .bulb { width: 30px; height: 30px; border-radius: 50%; margin: 6px auto; background: #111; opacity: 0.2; border: 2px solid rgba(255,255,255,0.1); transition: opacity 0.2s ease, box-shadow 0.2s ease; }
     .bulb.red.on { background: #f44336; opacity: 1; box-shadow: 0 0 8px rgba(244,67,54,0.8); }
     .bulb.yellow.on { background: #ffeb3b; opacity: 1; box-shadow: 0 0 8px rgba(255,235,59,0.8); }
@@ -50,13 +131,23 @@
     #map { height: 320px; margin-top: 10px; border-radius: 10px; overflow: hidden; border: 1px solid #d8e3ea; }
     #dashboardMap { height: 220px; margin-top: 8px; border-radius: 10px; overflow: hidden; border: 1px solid #d8e3ea; }
 
+    @media (max-width: 900px) {
+      .dashboard-grid { grid-template-columns: 1fr; }
+    }
+
     @media (max-width: 640px) {
       .coord-grid { grid-template-columns: 1fr; }
       .info-grid { grid-template-columns: 1fr; }
-      .traffic-wrapper { flex-direction: column; align-items: center; }
-      .traffic-column { width: 100%; max-width: 220px; }
+      .traffic-cross { gap: 8px; }
+      .traffic-column { width: 104px; padding: 8px 6px 10px 6px; }
+      .traffic-label { font-size: 12px; }
+      .traffic-meta { font-size: 10px; min-height: 20px; }
+      .traffic-dual { gap: 4px; }
+      .traffic-group { padding: 4px 4px 6px; min-width: 40px; }
+      .traffic-group-label { font-size: 9px; }
+      .bulb { width: 22px; height: 22px; margin: 4px auto; }
       #map { height: 260px; }
-      #dashboardMap { height: 200px; }
+      #dashboardMap { height: 180px; }
     }
 
     /* Popup quét WiFi */
@@ -75,6 +166,10 @@
     href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
     crossorigin=""
+  />
+  <link
+    rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Space+Grotesk:wght@400;500;600&display=swap"
   />
 </head>
 <body>
@@ -95,44 +190,113 @@
     <!-- Trang: Tổng quan -->
     <div class="page" id="page-dashboard" style="display:block;">
       <div class="card">
-      <h2 id="dashboardStatusTitle">Trạng thái hiện tại</h2>
-      <div class="row">Pha: <strong id="phase">...</strong></div>
-      <div class="row">Thời gian còn lại: <strong id="remaining">...</strong> ms</div>
-      <div class="row">Hồ sơ: <strong id="profile">...</strong></div>
-      <div class="row">Hướng ưu tiên: <strong id="direction">...</strong></div>
-      <div class="row small">Tải lại trang nếu bạn vừa reset ESP32.</div>
-      <div class="status" id="statusMsg"></div>
-      <div class="traffic-wrapper">
-        <div class="traffic-column">
+      <h2 id="dashboardStatusTitle">Tổng quan vận hành</h2>
+      <div class="dashboard-grid">
+        <div>
+          <div class="status-panel">
+            <div class="status-item">
+              <div class="status-label">Chế độ</div>
+              <div class="status-value" id="mode">---</div>
+            </div>
+            <div class="status-item">
+              <div class="status-label">Pha</div>
+              <div class="status-value" id="phase">---</div>
+            </div>
+            <div class="status-item">
+              <div class="status-label">Còn lại</div>
+              <div class="status-value"><span id="remaining">---</span> ms</div>
+            </div>
+            <div class="status-item">
+              <div class="status-label">Trạng thái</div>
+              <div class="status-value" id="statusMsg">Đang kết nối...</div>
+            </div>
+          </div>
+          <div class="status-cta">Dữ liệu cập nhật mỗi giây qua WebSocket.</div>
+        </div>
+        <div class="traffic-cross">
+        <div class="traffic-slot north">
+          <div class="traffic-column">
           <div class="traffic-label" id="label-direction-1">Hướng 1</div>
           <div class="traffic-meta" id="label-direction-1-meta"></div>
-          <div id="d1-red" class="bulb red"></div>
-          <div id="d1-yellow" class="bulb yellow"></div>
-          <div id="d1-green" class="bulb green"></div>
+          <div class="traffic-dual">
+            <div class="traffic-group">
+              <div class="traffic-group-label">Thẳng</div>
+              <div id="d1s-red" class="bulb red"></div>
+              <div id="d1s-yellow" class="bulb yellow"></div>
+              <div id="d1s-green" class="bulb green"></div>
+            </div>
+            <div class="traffic-group">
+              <div class="traffic-group-label">Rẽ trái</div>
+              <div id="d1l-red" class="bulb red"></div>
+              <div id="d1l-yellow" class="bulb yellow"></div>
+              <div id="d1l-green" class="bulb green"></div>
+            </div>
+          </div>
+          </div>
         </div>
-        <div class="traffic-column">
+        <div class="traffic-slot south">
+          <div class="traffic-column">
           <div class="traffic-label" id="label-direction-2">Hướng 2</div>
           <div class="traffic-meta" id="label-direction-2-meta"></div>
-          <div id="d2-red" class="bulb red"></div>
-          <div id="d2-yellow" class="bulb yellow"></div>
-          <div id="d2-green" class="bulb green"></div>
+          <div class="traffic-dual">
+            <div class="traffic-group">
+              <div class="traffic-group-label">Thẳng</div>
+              <div id="d2s-red" class="bulb red"></div>
+              <div id="d2s-yellow" class="bulb yellow"></div>
+              <div id="d2s-green" class="bulb green"></div>
+            </div>
+            <div class="traffic-group">
+              <div class="traffic-group-label">Rẽ trái</div>
+              <div id="d2l-red" class="bulb red"></div>
+              <div id="d2l-yellow" class="bulb yellow"></div>
+              <div id="d2l-green" class="bulb green"></div>
+            </div>
+          </div>
+          </div>
         </div>
-        <div class="traffic-column">
+        <div class="traffic-slot west">
+          <div class="traffic-column">
           <div class="traffic-label" id="label-direction-3">Hướng 3</div>
           <div class="traffic-meta" id="label-direction-3-meta"></div>
-          <div id="d3-red" class="bulb red"></div>
-          <div id="d3-yellow" class="bulb yellow"></div>
-          <div id="d3-green" class="bulb green"></div>
+          <div class="traffic-dual">
+            <div class="traffic-group">
+              <div class="traffic-group-label">Thẳng</div>
+              <div id="d3s-red" class="bulb red"></div>
+              <div id="d3s-yellow" class="bulb yellow"></div>
+              <div id="d3s-green" class="bulb green"></div>
+            </div>
+            <div class="traffic-group">
+              <div class="traffic-group-label">Rẽ trái</div>
+              <div id="d3l-red" class="bulb red"></div>
+              <div id="d3l-yellow" class="bulb yellow"></div>
+              <div id="d3l-green" class="bulb green"></div>
+            </div>
+          </div>
+          </div>
         </div>
-        <div class="traffic-column">
+        <div class="traffic-slot east">
+          <div class="traffic-column">
           <div class="traffic-label" id="label-direction-4">Hướng 4</div>
           <div class="traffic-meta" id="label-direction-4-meta"></div>
-          <div id="d4-red" class="bulb red"></div>
-          <div id="d4-yellow" class="bulb yellow"></div>
-          <div id="d4-green" class="bulb green"></div>
+          <div class="traffic-dual">
+            <div class="traffic-group">
+              <div class="traffic-group-label">Thẳng</div>
+              <div id="d4s-red" class="bulb red"></div>
+              <div id="d4s-yellow" class="bulb yellow"></div>
+              <div id="d4s-green" class="bulb green"></div>
+            </div>
+            <div class="traffic-group">
+              <div class="traffic-group-label">Rẽ trái</div>
+              <div id="d4l-red" class="bulb red"></div>
+              <div id="d4l-yellow" class="bulb yellow"></div>
+              <div id="d4l-green" class="bulb green"></div>
+            </div>
+          </div>
+          </div>
         </div>
       </div>
-      <div class="phase-hint">Các bóng sẽ đổi màu theo pha A_GREEN, A_YELLOW, ALL_RED, B_GREEN, B_YELLOW.</div>
+      </div>
+      <div class="phase-hint">Pha tự động: A xanh/vàng → A rẽ trái xanh/vàng → B xanh/vàng → B rẽ trái xanh/vàng.</div>
       </div>
 
       <div class="card dashboard-map-card">
@@ -151,43 +315,209 @@
       <div class="card">
         <h2>Chế độ hoạt động</h2>
         <p class="small">
-          <strong>Chạy tự động</strong>: ESP tự xoay vòng các pha theo kịch bản đang chọn.<br>
-          <strong>Điều khiển thủ công bằng tay</strong>: dùng phần "Mở tay một nhóm đèn" bên dưới, sau thời gian cấu hình hệ thống sẽ tự quay lại chế độ tự động.<br>
-          <strong>Chạy theo kịch bản</strong>: chọn một trong các trạng thái "Bình thường / Cao điểm / Ban đêm" trong thẻ "Kịch bản hoạt động" ngay phía dưới.
+          <strong>Tự động</strong>: ESP tự xoay vòng các pha A/B với thời gian mặc định.<br>
+          <strong>Bằng tay</strong>: bạn chọn màu cho từng hướng, hệ thống giữ nguyên đến khi đổi chế độ.<br>
+          <strong>Ban đêm</strong>: đèn vàng nhấp nháy cho tất cả các hướng.
         </p>
       </div>
 
       <div class="card">
-        <h2>Kịch bản hoạt động</h2>
-        <div class="small">Các trạng thái: Bình thường, Cao điểm (ưu tiên), Ban đêm.</div>
-        <button onclick="setProfile(0)">Bình thường</button>
-        <button onclick="setProfile(1)" class="secondary">Cao điểm (ưu tiên)</button>
-        <button onclick="setProfile(2)" class="secondary">Ban đêm</button>
+        <h2>Chọn chế độ</h2>
+        <button id="mode-auto" class="mode-btn" onclick="setMode('auto')">Tự động</button>
+        <button id="mode-manual" class="mode-btn secondary" onclick="setMode('manual')">Bằng tay</button>
+        <button id="mode-night" class="mode-btn secondary" onclick="setMode('night')">Ban đêm</button>
       </div>
 
       <div class="card">
-        <h2>Kéo dài pha xanh hiện tại</h2>
-        <label for="extendMs">Thời gian thêm (ms)</label>
-        <input id="extendMs" type="number" value="3000" min="0" step="500">
-        <button onclick="extendGreen()">Kéo dài</button>
+        <h2>Điều khiển bằng tay</h2>
+        <div class="info-grid">
+          <div>
+            <div class="small">Hướng 1</div>
+            <label for="manualD1S">Đi thẳng</label>
+            <select id="manualD1S">
+              <option value="G">Xanh</option>
+              <option value="Y">Vàng</option>
+              <option value="R">Đỏ</option>
+              <option value="O">Tắt</option>
+            </select>
+            <label for="manualD1L">Rẽ trái</label>
+            <select id="manualD1L">
+              <option value="G">Xanh</option>
+              <option value="Y">Vàng</option>
+              <option value="R">Đỏ</option>
+              <option value="O">Tắt</option>
+            </select>
+          </div>
+          <div>
+            <div class="small">Hướng 2</div>
+            <label for="manualD2S">Đi thẳng</label>
+            <select id="manualD2S">
+              <option value="G">Xanh</option>
+              <option value="Y">Vàng</option>
+              <option value="R">Đỏ</option>
+              <option value="O">Tắt</option>
+            </select>
+            <label for="manualD2L">Rẽ trái</label>
+            <select id="manualD2L">
+              <option value="G">Xanh</option>
+              <option value="Y">Vàng</option>
+              <option value="R">Đỏ</option>
+              <option value="O">Tắt</option>
+            </select>
+          </div>
+          <div>
+            <div class="small">Hướng 3</div>
+            <label for="manualD3S">Đi thẳng</label>
+            <select id="manualD3S">
+              <option value="G">Xanh</option>
+              <option value="Y">Vàng</option>
+              <option value="R">Đỏ</option>
+              <option value="O">Tắt</option>
+            </select>
+            <label for="manualD3L">Rẽ trái</label>
+            <select id="manualD3L">
+              <option value="G">Xanh</option>
+              <option value="Y">Vàng</option>
+              <option value="R">Đỏ</option>
+              <option value="O">Tắt</option>
+            </select>
+          </div>
+          <div>
+            <div class="small">Hướng 4</div>
+            <label for="manualD4S">Đi thẳng</label>
+            <select id="manualD4S">
+              <option value="G">Xanh</option>
+              <option value="Y">Vàng</option>
+              <option value="R">Đỏ</option>
+              <option value="O">Tắt</option>
+            </select>
+            <label for="manualD4L">Rẽ trái</label>
+            <select id="manualD4L">
+              <option value="G">Xanh</option>
+              <option value="Y">Vàng</option>
+              <option value="R">Đỏ</option>
+              <option value="O">Tắt</option>
+            </select>
+          </div>
+        </div>
+        <button onclick="applyManual()">Áp dụng</button>
       </div>
 
       <div class="card">
-        <h2>Mở tay một nhóm đèn</h2>
-        <label for="group">Nhóm (0-5)</label>
-        <input id="group" type="number" value="0" min="0" max="5">
+        <h2>Chu kỳ tự động (ms)</h2>
+        <div class="info-grid">
+          <div>
+            <div class="small">Hướng 1-2 (A)</div>
+            <label for="aGreen">Thẳng xanh</label>
+            <input id="aGreen" type="number" min="0" step="100">
+            <label for="aYellow">Thẳng vàng</label>
+            <input id="aYellow" type="number" min="0" step="100">
+            <label for="aLeftGreen">Rẽ trái xanh</label>
+            <input id="aLeftGreen" type="number" min="0" step="100">
+            <label for="aLeftYellow">Rẽ trái vàng</label>
+            <input id="aLeftYellow" type="number" min="0" step="100">
+          </div>
+          <div>
+            <div class="small">Hướng 3-4 (B)</div>
+            <label for="bGreen">Thẳng xanh</label>
+            <input id="bGreen" type="number" min="0" step="100">
+            <label for="bYellow">Thẳng vàng</label>
+            <input id="bYellow" type="number" min="0" step="100">
+            <label for="bLeftGreen">Rẽ trái xanh</label>
+            <input id="bLeftGreen" type="number" min="0" step="100">
+            <label for="bLeftYellow">Rẽ trái vàng</label>
+            <input id="bLeftYellow" type="number" min="0" step="100">
+          </div>
+        </div>
+        <button onclick="saveTiming()">Lưu chu kỳ tự động</button>
+        <button class="secondary" onclick="syncModbus()">Đồng bộ Modbus</button>
+        <div class="status" id="modbusSyncStatus"></div>
+      </div>
 
-        <label for="color">Màu</label>
-        <select id="color">
-          <option value="G">Xanh (G)</option>
-          <option value="Y">Vàng (Y)</option>
-          <option value="R">Đỏ (R)</option>
-        </select>
-
-        <label for="manualMs">Thời gian (ms)</label>
-        <input id="manualMs" type="number" value="5000" min="0" step="500">
-
-        <button onclick="manualOpen()">Thực hiện</button>
+      <div class="card">
+        <h2>Mô phỏng cột đèn (ngã tư)</h2>
+        <div class="traffic-cross">
+          <div class="traffic-slot north">
+            <div class="traffic-column">
+              <div class="traffic-label" id="c-label-direction-1">Hướng 1</div>
+              <div class="traffic-meta" id="c-label-direction-1-meta"></div>
+              <div class="traffic-dual">
+                <div class="traffic-group">
+                  <div class="traffic-group-label">Thẳng</div>
+                  <div id="c-d1s-red" class="bulb red"></div>
+                  <div id="c-d1s-yellow" class="bulb yellow"></div>
+                  <div id="c-d1s-green" class="bulb green"></div>
+                </div>
+                <div class="traffic-group">
+                  <div class="traffic-group-label">Rẽ trái</div>
+                  <div id="c-d1l-red" class="bulb red"></div>
+                  <div id="c-d1l-yellow" class="bulb yellow"></div>
+                  <div id="c-d1l-green" class="bulb green"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="traffic-slot south">
+            <div class="traffic-column">
+              <div class="traffic-label" id="c-label-direction-2">Hướng 2</div>
+              <div class="traffic-meta" id="c-label-direction-2-meta"></div>
+              <div class="traffic-dual">
+                <div class="traffic-group">
+                  <div class="traffic-group-label">Thẳng</div>
+                  <div id="c-d2s-red" class="bulb red"></div>
+                  <div id="c-d2s-yellow" class="bulb yellow"></div>
+                  <div id="c-d2s-green" class="bulb green"></div>
+                </div>
+                <div class="traffic-group">
+                  <div class="traffic-group-label">Rẽ trái</div>
+                  <div id="c-d2l-red" class="bulb red"></div>
+                  <div id="c-d2l-yellow" class="bulb yellow"></div>
+                  <div id="c-d2l-green" class="bulb green"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="traffic-slot west">
+            <div class="traffic-column">
+              <div class="traffic-label" id="c-label-direction-3">Hướng 3</div>
+              <div class="traffic-meta" id="c-label-direction-3-meta"></div>
+              <div class="traffic-dual">
+                <div class="traffic-group">
+                  <div class="traffic-group-label">Thẳng</div>
+                  <div id="c-d3s-red" class="bulb red"></div>
+                  <div id="c-d3s-yellow" class="bulb yellow"></div>
+                  <div id="c-d3s-green" class="bulb green"></div>
+                </div>
+                <div class="traffic-group">
+                  <div class="traffic-group-label">Rẽ trái</div>
+                  <div id="c-d3l-red" class="bulb red"></div>
+                  <div id="c-d3l-yellow" class="bulb yellow"></div>
+                  <div id="c-d3l-green" class="bulb green"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="traffic-slot east">
+            <div class="traffic-column">
+              <div class="traffic-label" id="c-label-direction-4">Hướng 4</div>
+              <div class="traffic-meta" id="c-label-direction-4-meta"></div>
+              <div class="traffic-dual">
+                <div class="traffic-group">
+                  <div class="traffic-group-label">Thẳng</div>
+                  <div id="c-d4s-red" class="bulb red"></div>
+                  <div id="c-d4s-yellow" class="bulb yellow"></div>
+                  <div id="c-d4s-green" class="bulb green"></div>
+                </div>
+                <div class="traffic-group">
+                  <div class="traffic-group-label">Rẽ trái</div>
+                  <div id="c-d4l-red" class="bulb red"></div>
+                  <div id="c-d4l-yellow" class="bulb yellow"></div>
+                  <div id="c-d4l-green" class="bulb green"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -321,11 +651,6 @@
       return 'Hướng ' + idx;
     }
 
-    function getDirectionLabel(code) {
-      if (code === 'A') return getAxisLabel('A');
-      if (code === 'B') return getAxisLabel('B');
-      return code || '---';
-    }
 
     function applyNaming(config) {
       currentConfig.intersectionName = config.intersectionName || 'ESP32 Traffic Light';
@@ -358,6 +683,8 @@
         if (label) label.textContent = getDirectionName(i);
         let meta = document.getElementById('label-direction-' + i + '-meta');
         if (meta) meta.textContent = '';
+        let controlLabel = document.getElementById('c-label-direction-' + i);
+        if (controlLabel) controlLabel.textContent = getDirectionName(i);
       }
     }
 
@@ -416,94 +743,355 @@
       else el.classList.remove('on');
     }
 
-    // Cập nhật hiển thị cột đèn theo pha logic từ /status
-    // Cập nhật hiển thị 4 cột đèn theo pha
-    function updateLights(phase) {
+    // Cập nhật hiển thị 4 cột đèn theo trạng thái trả về từ /status
+    function updateLights(data) {
       // Tắt tất cả trước
-      ['d1-red','d1-yellow','d1-green','d2-red','d2-yellow','d2-green','d3-red','d3-yellow','d3-green','d4-red','d4-yellow','d4-green'].forEach(function(id){ setBulb(id, false); });
+      [
+        'd1s-red','d1s-yellow','d1s-green','d1l-red','d1l-yellow','d1l-green',
+        'd2s-red','d2s-yellow','d2s-green','d2l-red','d2l-yellow','d2l-green',
+        'd3s-red','d3s-yellow','d3s-green','d3l-red','d3l-yellow','d3l-green',
+        'd4s-red','d4s-yellow','d4s-green','d4l-red','d4l-yellow','d4l-green',
+        'c-d1s-red','c-d1s-yellow','c-d1s-green','c-d1l-red','c-d1l-yellow','c-d1l-green',
+        'c-d2s-red','c-d2s-yellow','c-d2s-green','c-d2l-red','c-d2l-yellow','c-d2l-green',
+        'c-d3s-red','c-d3s-yellow','c-d3s-green','c-d3l-red','c-d3l-yellow','c-d3l-green',
+        'c-d4s-red','c-d4s-yellow','c-d4s-green','c-d4l-red','c-d4l-yellow','c-d4l-green'
+      ].forEach(function(id){ setBulb(id, false); });
 
-      // Mapping pha sang 4 hướng (ví dụ, cần chỉnh lại theo logic thực tế)
-      switch (phase) {
+      // Xóa số đếm cũ
+      for (let i = 1; i <= 4; ++i) {
+        let meta = document.getElementById('label-direction-' + i + '-meta');
+        if (meta) meta.textContent = '';
+        let metaControl = document.getElementById('c-label-direction-' + i + '-meta');
+        if (metaControl) metaControl.textContent = '';
+      }
+
+      // Mapping pha sang 4 hướng (chuẩn hóa phase trả về từ ESP32)
+      // Hiển thị số đếm lùi cho từng cột đèn
+      let ms = window.lastRemainingMs || 0;
+
+      if (data.mode === 'MANUAL' && data.manual) {
+        function applyManualColor(prefix, color) {
+          if (color === 'R') setBulb(prefix + 'red', true);
+          else if (color === 'Y') setBulb(prefix + 'yellow', true);
+          else if (color === 'G') setBulb(prefix + 'green', true);
+        }
+
+        applyManualColor('d1s-', data.manual.d1s);
+        applyManualColor('d1l-', data.manual.d1l);
+        applyManualColor('d2s-', data.manual.d2s);
+        applyManualColor('d2l-', data.manual.d2l);
+        applyManualColor('d3s-', data.manual.d3s);
+        applyManualColor('d3l-', data.manual.d3l);
+        applyManualColor('d4s-', data.manual.d4s);
+        applyManualColor('d4l-', data.manual.d4l);
+        applyManualColor('c-d1s-', data.manual.d1s);
+        applyManualColor('c-d1l-', data.manual.d1l);
+        applyManualColor('c-d2s-', data.manual.d2s);
+        applyManualColor('c-d2l-', data.manual.d2l);
+        applyManualColor('c-d3s-', data.manual.d3s);
+        applyManualColor('c-d3l-', data.manual.d3l);
+        applyManualColor('c-d4s-', data.manual.d4s);
+        applyManualColor('c-d4l-', data.manual.d4l);
+        return;
+      }
+
+      if (data.mode === 'NIGHT') {
+        if (data.blinkOn) {
+          setBulb('d1s-yellow', true); setBulb('d1l-yellow', true);
+          setBulb('d2s-yellow', true); setBulb('d2l-yellow', true);
+          setBulb('d3s-yellow', true); setBulb('d3l-yellow', true);
+          setBulb('d4s-yellow', true); setBulb('d4l-yellow', true);
+          setBulb('c-d1s-yellow', true); setBulb('c-d1l-yellow', true);
+          setBulb('c-d2s-yellow', true); setBulb('c-d2l-yellow', true);
+          setBulb('c-d3s-yellow', true); setBulb('c-d3l-yellow', true);
+          setBulb('c-d4s-yellow', true); setBulb('c-d4l-yellow', true);
+        }
+        return;
+      }
+
+      switch (data.phase) {
         case 'A_GREEN':
-          setBulb('d1-green', true); setBulb('d2-green', true);
-          setBulb('d3-red', true); setBulb('d4-red', true);
+          setBulb('d1s-green', true); setBulb('d1l-green', true);
+          setBulb('d2s-green', true); setBulb('d2l-green', true);
+          setBulb('d3s-red', true); setBulb('d3l-red', true);
+          setBulb('d4s-red', true); setBulb('d4l-red', true);
+          setBulb('c-d1s-green', true); setBulb('c-d1l-green', true);
+          setBulb('c-d2s-green', true); setBulb('c-d2l-green', true);
+          setBulb('c-d3s-red', true); setBulb('c-d3l-red', true);
+          setBulb('c-d4s-red', true); setBulb('c-d4l-red', true);
+          document.getElementById('label-direction-1-meta').textContent = Math.ceil(ms/1000) + 's';
+          document.getElementById('label-direction-2-meta').textContent = Math.ceil(ms/1000) + 's';
+          document.getElementById('c-label-direction-1-meta').textContent = Math.ceil(ms/1000) + 's';
+          document.getElementById('c-label-direction-2-meta').textContent = Math.ceil(ms/1000) + 's';
           break;
         case 'A_YELLOW':
-          setBulb('d1-yellow', true); setBulb('d2-yellow', true);
-          setBulb('d3-red', true); setBulb('d4-red', true);
+          setBulb('d1s-yellow', true); setBulb('d1l-yellow', true);
+          setBulb('d2s-yellow', true); setBulb('d2l-yellow', true);
+          setBulb('d3s-red', true); setBulb('d3l-red', true);
+          setBulb('d4s-red', true); setBulb('d4l-red', true);
+          setBulb('c-d1s-yellow', true); setBulb('c-d1l-yellow', true);
+          setBulb('c-d2s-yellow', true); setBulb('c-d2l-yellow', true);
+          setBulb('c-d3s-red', true); setBulb('c-d3l-red', true);
+          setBulb('c-d4s-red', true); setBulb('c-d4l-red', true);
+          document.getElementById('label-direction-1-meta').textContent = Math.ceil(ms/1000) + 's';
+          document.getElementById('label-direction-2-meta').textContent = Math.ceil(ms/1000) + 's';
+          document.getElementById('c-label-direction-1-meta').textContent = Math.ceil(ms/1000) + 's';
+          document.getElementById('c-label-direction-2-meta').textContent = Math.ceil(ms/1000) + 's';
+          break;
+        case 'A_LEFT_GREEN':
+          setBulb('d1s-red', true); setBulb('d1l-green', true);
+          setBulb('d2s-red', true); setBulb('d2l-green', true);
+          setBulb('d3s-red', true); setBulb('d3l-red', true);
+          setBulb('d4s-red', true); setBulb('d4l-red', true);
+          setBulb('c-d1s-red', true); setBulb('c-d1l-green', true);
+          setBulb('c-d2s-red', true); setBulb('c-d2l-green', true);
+          setBulb('c-d3s-red', true); setBulb('c-d3l-red', true);
+          setBulb('c-d4s-red', true); setBulb('c-d4l-red', true);
+          document.getElementById('label-direction-1-meta').textContent = Math.ceil(ms/1000) + 's';
+          document.getElementById('label-direction-2-meta').textContent = Math.ceil(ms/1000) + 's';
+          document.getElementById('c-label-direction-1-meta').textContent = Math.ceil(ms/1000) + 's';
+          document.getElementById('c-label-direction-2-meta').textContent = Math.ceil(ms/1000) + 's';
+          break;
+        case 'A_LEFT_YELLOW':
+          setBulb('d1s-red', true); setBulb('d1l-yellow', true);
+          setBulb('d2s-red', true); setBulb('d2l-yellow', true);
+          setBulb('d3s-red', true); setBulb('d3l-red', true);
+          setBulb('d4s-red', true); setBulb('d4l-red', true);
+          setBulb('c-d1s-red', true); setBulb('c-d1l-yellow', true);
+          setBulb('c-d2s-red', true); setBulb('c-d2l-yellow', true);
+          setBulb('c-d3s-red', true); setBulb('c-d3l-red', true);
+          setBulb('c-d4s-red', true); setBulb('c-d4l-red', true);
+          document.getElementById('label-direction-1-meta').textContent = Math.ceil(ms/1000) + 's';
+          document.getElementById('label-direction-2-meta').textContent = Math.ceil(ms/1000) + 's';
+          document.getElementById('c-label-direction-1-meta').textContent = Math.ceil(ms/1000) + 's';
+          document.getElementById('c-label-direction-2-meta').textContent = Math.ceil(ms/1000) + 's';
           break;
         case 'B_GREEN':
-          setBulb('d3-green', true); setBulb('d4-green', true);
-          setBulb('d1-red', true); setBulb('d2-red', true);
+          setBulb('d3s-green', true); setBulb('d3l-green', true);
+          setBulb('d4s-green', true); setBulb('d4l-green', true);
+          setBulb('d1s-red', true); setBulb('d1l-red', true);
+          setBulb('d2s-red', true); setBulb('d2l-red', true);
+          setBulb('c-d3s-green', true); setBulb('c-d3l-green', true);
+          setBulb('c-d4s-green', true); setBulb('c-d4l-green', true);
+          setBulb('c-d1s-red', true); setBulb('c-d1l-red', true);
+          setBulb('c-d2s-red', true); setBulb('c-d2l-red', true);
+          document.getElementById('label-direction-3-meta').textContent = Math.ceil(ms/1000) + 's';
+          document.getElementById('label-direction-4-meta').textContent = Math.ceil(ms/1000) + 's';
+          document.getElementById('c-label-direction-3-meta').textContent = Math.ceil(ms/1000) + 's';
+          document.getElementById('c-label-direction-4-meta').textContent = Math.ceil(ms/1000) + 's';
           break;
         case 'B_YELLOW':
-          setBulb('d3-yellow', true); setBulb('d4-yellow', true);
-          setBulb('d1-red', true); setBulb('d2-red', true);
+          setBulb('d3s-yellow', true); setBulb('d3l-yellow', true);
+          setBulb('d4s-yellow', true); setBulb('d4l-yellow', true);
+          setBulb('d1s-red', true); setBulb('d1l-red', true);
+          setBulb('d2s-red', true); setBulb('d2l-red', true);
+          setBulb('c-d3s-yellow', true); setBulb('c-d3l-yellow', true);
+          setBulb('c-d4s-yellow', true); setBulb('c-d4l-yellow', true);
+          setBulb('c-d1s-red', true); setBulb('c-d1l-red', true);
+          setBulb('c-d2s-red', true); setBulb('c-d2l-red', true);
+          document.getElementById('label-direction-3-meta').textContent = Math.ceil(ms/1000) + 's';
+          document.getElementById('label-direction-4-meta').textContent = Math.ceil(ms/1000) + 's';
+          document.getElementById('c-label-direction-3-meta').textContent = Math.ceil(ms/1000) + 's';
+          document.getElementById('c-label-direction-4-meta').textContent = Math.ceil(ms/1000) + 's';
           break;
-        case 'ALL_RED_A_TO_B':
-        case 'ALL_RED_B_TO_A':
+        case 'B_LEFT_GREEN':
+          setBulb('d1s-red', true); setBulb('d1l-red', true);
+          setBulb('d2s-red', true); setBulb('d2l-red', true);
+          setBulb('d3s-red', true); setBulb('d3l-green', true);
+          setBulb('d4s-red', true); setBulb('d4l-green', true);
+          setBulb('c-d1s-red', true); setBulb('c-d1l-red', true);
+          setBulb('c-d2s-red', true); setBulb('c-d2l-red', true);
+          setBulb('c-d3s-red', true); setBulb('c-d3l-green', true);
+          setBulb('c-d4s-red', true); setBulb('c-d4l-green', true);
+          document.getElementById('label-direction-3-meta').textContent = Math.ceil(ms/1000) + 's';
+          document.getElementById('label-direction-4-meta').textContent = Math.ceil(ms/1000) + 's';
+          document.getElementById('c-label-direction-3-meta').textContent = Math.ceil(ms/1000) + 's';
+          document.getElementById('c-label-direction-4-meta').textContent = Math.ceil(ms/1000) + 's';
+          break;
+        case 'B_LEFT_YELLOW':
+          setBulb('d1s-red', true); setBulb('d1l-red', true);
+          setBulb('d2s-red', true); setBulb('d2l-red', true);
+          setBulb('d3s-red', true); setBulb('d3l-yellow', true);
+          setBulb('d4s-red', true); setBulb('d4l-yellow', true);
+          setBulb('c-d1s-red', true); setBulb('c-d1l-red', true);
+          setBulb('c-d2s-red', true); setBulb('c-d2l-red', true);
+          setBulb('c-d3s-red', true); setBulb('c-d3l-yellow', true);
+          setBulb('c-d4s-red', true); setBulb('c-d4l-yellow', true);
+          document.getElementById('label-direction-3-meta').textContent = Math.ceil(ms/1000) + 's';
+          document.getElementById('label-direction-4-meta').textContent = Math.ceil(ms/1000) + 's';
+          document.getElementById('c-label-direction-3-meta').textContent = Math.ceil(ms/1000) + 's';
+          document.getElementById('c-label-direction-4-meta').textContent = Math.ceil(ms/1000) + 's';
+          break;
         default:
-          setBulb('d1-red', true); setBulb('d2-red', true); setBulb('d3-red', true); setBulb('d4-red', true);
+          setBulb('d1s-red', true); setBulb('d1l-red', true);
+          setBulb('d2s-red', true); setBulb('d2l-red', true);
+          setBulb('d3s-red', true); setBulb('d3l-red', true);
+          setBulb('d4s-red', true); setBulb('d4l-red', true);
+          setBulb('c-d1s-red', true); setBulb('c-d1l-red', true);
+          setBulb('c-d2s-red', true); setBulb('c-d2l-red', true);
+          setBulb('c-d3s-red', true); setBulb('c-d3l-red', true);
+          setBulb('c-d4s-red', true); setBulb('c-d4l-red', true);
           break;
       }
     }
-  <!-- Đăng nhập -->
-  <div id="loginModal" style="position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,0.18);display:flex;align-items:center;justify-content:center;">
-    <form id="loginForm" style="background:#fff;padding:28px 28px 18px 28px;border-radius:10px;box-shadow:0 4px 24px rgba(0,0,0,0.18);min-width:320px;max-width:90vw;display:flex;flex-direction:column;gap:14px;">
-      <h2 style="margin:0 0 8px 0;font-size:20px;text-align:center;color:#1976d2;">Đăng nhập quản trị</h2>
-      <input id="loginPassword" type="password" placeholder="Nhập mật khẩu quản trị" style="padding:8px 10px;font-size:15px;border-radius:6px;border:1px solid #b0bec5;outline:none;">
-      <div id="loginError" style="color:#d32f2f;font-size:13px;min-height:18px;text-align:center;"></div>
-      <button type="submit" style="background:#1976d2;color:#fff;padding:8px 0;border:none;border-radius:6px;font-size:16px;cursor:pointer;">Đăng nhập</button>
-    </form>
-  </div>
 
-    function refreshStatus() {
-      fetch('/status')
-        .then(function (r) { return r.json(); })
-        .then(function (data) {
-          document.getElementById('phase').textContent = data.phase;
-          document.getElementById('remaining').textContent = data.remainingMs;
-          document.getElementById('profile').textContent = data.profile;
-          document.getElementById('direction').textContent = getDirectionLabel(data.preferredDirection);
-          updateLights(data.phase);
-        })
-        .catch(function () {
-          showStatus('Không lấy được trạng thái /status', true);
-        });
+
+    function applyStatus(data) {
+      document.getElementById('mode').textContent = data.mode || '---';
+      document.getElementById('phase').textContent = data.phase;
+      document.getElementById('remaining').textContent = data.remainingMs;
+      window.lastRemainingMs = data.remainingMs;
+      updateModeButtons(data.mode);
+      updateLights(data);
     }
 
-    function setProfile(id) {
-      fetch('/setProfile?id=' + id)
+    function startStatusSocket() {
+      var scheme = location.protocol === 'https:' ? 'wss://' : 'ws://';
+      var url = scheme + location.hostname + ':81/';
+      var ws = new WebSocket(url);
+
+      ws.onopen = function () {
+        showStatus('WebSocket đã kết nối', false);
+      };
+
+      ws.onmessage = function (evt) {
+        try {
+          var data = JSON.parse(evt.data);
+          applyStatus(data);
+        } catch (e) {
+          showStatus('Dữ liệu WebSocket không hợp lệ', true);
+        }
+      };
+
+      ws.onerror = function () {
+        showStatus('WebSocket lỗi kết nối', true);
+      };
+
+      ws.onclose = function () {
+        showStatus('WebSocket mất kết nối, đang thử lại...', true);
+        setTimeout(startStatusSocket, 2000);
+      };
+    }
+
+    function updateModeButtons(mode) {
+      var ids = ['mode-auto', 'mode-manual', 'mode-night'];
+      ids.forEach(function (id) {
+        var btn = document.getElementById(id);
+        if (btn) btn.classList.remove('active');
+      });
+
+      if (mode === 'AUTO') {
+        var autoBtn = document.getElementById('mode-auto');
+        if (autoBtn) autoBtn.classList.add('active');
+      } else if (mode === 'MANUAL') {
+        var manualBtn = document.getElementById('mode-manual');
+        if (manualBtn) manualBtn.classList.add('active');
+      } else if (mode === 'NIGHT') {
+        var nightBtn = document.getElementById('mode-night');
+        if (nightBtn) nightBtn.classList.add('active');
+      }
+    }
+
+    function setMode(mode) {
+      fetch('/setMode?mode=' + encodeURIComponent(mode))
         .then(function (r) { return r.text(); })
         .then(function (t) {
-          showStatus('Đã đặt hồ sơ ' + id + ': ' + t, t !== 'OK');
-          refreshStatus();
+          showStatus('Đổi chế độ: ' + t, t !== 'OK');
+          updateModeButtons(mode === 'auto' ? 'AUTO' : mode === 'manual' ? 'MANUAL' : 'NIGHT');
         })
-        .catch(function () { showStatus('Lỗi gọi /setProfile', true); });
+        .catch(function () { showStatus('Lỗi gọi /setMode', true); });
     }
 
-    function extendGreen() {
-      var ms = document.getElementById('extendMs').value || 0;
-      fetch('/extendGreen?ms=' + ms)
-        .then(function (r) { return r.text(); })
-        .then(function (t) {
-          showStatus('extendGreen: ' + t, t !== 'OK');
-          refreshStatus();
-        })
-        .catch(function () { showStatus('Lỗi gọi /extendGreen', true); });
-    }
-
-    function manualOpen() {
-      var g = document.getElementById('group').value || 0;
-      var c = document.getElementById('color').value;
-      var ms = document.getElementById('manualMs').value || 0;
-      var url = '/manualOpen?group=' + g + '&color=' + c + '&ms=' + ms;
+    function applyManual() {
+      var d1s = document.getElementById('manualD1S').value;
+      var d1l = document.getElementById('manualD1L').value;
+      var d2s = document.getElementById('manualD2S').value;
+      var d2l = document.getElementById('manualD2L').value;
+      var d3s = document.getElementById('manualD3S').value;
+      var d3l = document.getElementById('manualD3L').value;
+      var d4s = document.getElementById('manualD4S').value;
+      var d4l = document.getElementById('manualD4L').value;
+      var url = '/setManual?d1s=' + d1s + '&d1l=' + d1l +
+        '&d2s=' + d2s + '&d2l=' + d2l +
+        '&d3s=' + d3s + '&d3l=' + d3l +
+        '&d4s=' + d4s + '&d4l=' + d4l;
       fetch(url)
         .then(function (r) { return r.text(); })
         .then(function (t) {
-          showStatus('manualOpen: ' + t, t !== 'OK');
+          showStatus('Bằng tay: ' + t, t !== 'OK');
         })
-        .catch(function () { showStatus('Lỗi gọi /manualOpen', true); });
+        .catch(function () { showStatus('Lỗi gọi /setManual', true); });
+    }
+
+    function loadTiming() {
+      fetch('/getTiming')
+        .then(function (r) { return r.json(); })
+        .then(function (t) {
+          document.getElementById('aGreen').value = t.aGreen || 0;
+          document.getElementById('aYellow').value = t.aYellow || 0;
+          document.getElementById('aLeftGreen').value = t.aLeftGreen || 0;
+          document.getElementById('aLeftYellow').value = t.aLeftYellow || 0;
+          document.getElementById('bGreen').value = t.bGreen || 0;
+          document.getElementById('bYellow').value = t.bYellow || 0;
+          document.getElementById('bLeftGreen').value = t.bLeftGreen || 0;
+          document.getElementById('bLeftYellow').value = t.bLeftYellow || 0;
+        })
+        .catch(function () { showStatus('Không lấy được /getTiming', true); });
+    }
+
+    function saveTiming() {
+      var params = {
+        aGreen: document.getElementById('aGreen').value || 0,
+        aYellow: document.getElementById('aYellow').value || 0,
+        aLeftGreen: document.getElementById('aLeftGreen').value || 0,
+        aLeftYellow: document.getElementById('aLeftYellow').value || 0,
+        bGreen: document.getElementById('bGreen').value || 0,
+        bYellow: document.getElementById('bYellow').value || 0,
+        bLeftGreen: document.getElementById('bLeftGreen').value || 0,
+        bLeftYellow: document.getElementById('bLeftYellow').value || 0
+      };
+
+      var url = '/setTiming?' + Object.keys(params).map(function (key) {
+        return encodeURIComponent(key) + '=' + encodeURIComponent(params[key]);
+      }).join('&');
+
+      fetch(url)
+        .then(function (r) { return r.text(); })
+        .then(function (t) {
+          showStatus('Lưu chu kỳ tự động: ' + t, t !== 'OK');
+        })
+        .catch(function () { showStatus('Lỗi gọi /setTiming', true); });
+    }
+
+    function syncModbus() {
+      var statusEl = document.getElementById('modbusSyncStatus');
+      if (statusEl) {
+        statusEl.textContent = 'Đang đồng bộ Modbus...';
+        statusEl.style.color = '';
+      }
+
+      fetch('/syncModbus')
+        .then(function (r) {
+          return r.json().catch(function () {
+            return { ok: false, message: 'Phản hồi không hợp lệ' };
+          });
+        })
+        .then(function (res) {
+          var ok = res && res.ok;
+          var message = res && res.message ? res.message : (ok ? 'OK' : 'Lỗi đồng bộ');
+          if (statusEl) {
+            statusEl.textContent = ok ? 'Đồng bộ thành công' : ('Đồng bộ lỗi: ' + message);
+            statusEl.style.color = ok ? 'green' : 'red';
+          }
+          showStatus('Đồng bộ Modbus: ' + message, !ok);
+        })
+        .catch(function () {
+          if (statusEl) {
+            statusEl.textContent = 'Đồng bộ lỗi: không kết nối được';
+            statusEl.style.color = 'red';
+          }
+          showStatus('Lỗi gọi /syncModbus', true);
+        });
     }
 
     function initDashboardMap(lat, lon) {
@@ -901,9 +1489,9 @@
       function unlockUI() {
         document.getElementById('loginModal').style.display = 'none';
         document.body.style.overflow = '';
-        refreshStatus();
-        setInterval(refreshStatus, 1000);
+        startStatusSocket();
         loadConfig();
+        loadTiming();
         initNav();
       }
 
@@ -922,6 +1510,15 @@
 
     window.addEventListener('load', initializeApp);
   </script>
+  <!-- Đăng nhập -->
+  <div id="loginModal" style="position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,0.18);display:flex;align-items:center;justify-content:center;">
+    <form id="loginForm" style="background:#fff;padding:28px 28px 18px 28px;border-radius:10px;box-shadow:0 4px 24px rgba(0,0,0,0.18);min-width:320px;max-width:90vw;display:flex;flex-direction:column;gap:14px;">
+      <h2 style="margin:0 0 8px 0;font-size:20px;text-align:center;color:#1976d2;">Đăng nhập quản trị</h2>
+      <input id="loginPassword" type="password" placeholder="Nhập mật khẩu quản trị" style="padding:8px 10px;font-size:15px;border-radius:6px;border:1px solid #b0bec5;outline:none;">
+      <div id="loginError" style="color:#d32f2f;font-size:13px;min-height:18px;text-align:center;"></div>
+      <button type="submit" style="background:#1976d2;color:#fff;padding:8px 0;border:none;border-radius:6px;font-size:16px;cursor:pointer;">Đăng nhập</button>
+    </form>
+  </div>
   <script
     src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
