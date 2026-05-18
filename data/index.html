@@ -76,6 +76,25 @@
     .status { font-size: 13px; min-height: 18px; margin-top: 4px; color: var(--muted); }
     .small { font-size: 12px; color: var(--muted); }
 
+    .timing-table { display: grid; gap: 16px; }
+    .pole-block { display: grid; gap: 8px; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(15, 31, 41, 0.08); background: #fbfcfe; }
+    .pole-title { font-weight: 600; font-size: 14px; color: #1c313a; }
+    .pole-lane { display: grid; grid-template-columns: 70px minmax(0, 240px) minmax(0, 1fr); gap: 8px; align-items: center; }
+    .lane-label { font-size: 13px; color: #37474f; }
+    .lane-inputs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+    .lane-inputs.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .lane-inputs label { font-size: 10px; text-transform: uppercase; color: #6b7a86; margin: 0 0 2px 0; }
+    .lane-inputs .input-group { display: grid; gap: 2px; }
+    .lane-inputs input { margin: 0; text-align: center; padding: 6px 4px; font-size: 13px; }
+    .lane-bar { display: flex; min-height: 30px; border-radius: 8px; overflow: hidden; background: #f0f2f6; border: 1px solid rgba(15, 31, 41, 0.08); }
+    .bar-seg { display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: #0f172a; min-width: 24px; }
+    .bar-seg.green { background: #22c55e; color: #0f172a; }
+    .bar-seg.yellow { background: #facc15; color: #3f3f3f; }
+    .bar-seg.red { background: #ef4444; color: #ffffff; }
+    .lane-bar.off { opacity: 0.35; filter: grayscale(1); }
+    .pole-toggle { display: flex; justify-content: flex-end; }
+    .left-toggle.off { background: #9aa6af; color: #fff; }
+
     .dashboard-grid {
       display: grid;
       grid-template-columns: minmax(0, 1fr) 320px;
@@ -404,33 +423,154 @@
       </div>
 
       <div class="card">
-        <h2>Chu kỳ tự động (ms)</h2>
-        <div class="info-grid">
-          <div>
-            <div class="small">Hướng 1-2 (A)</div>
-            <label for="aGreen">Thẳng xanh</label>
-            <input id="aGreen" type="number" min="0" step="100">
-            <label for="aYellow">Thẳng vàng</label>
-            <input id="aYellow" type="number" min="0" step="100">
-            <label for="aLeftGreen">Rẽ trái xanh</label>
-            <input id="aLeftGreen" type="number" min="0" step="100">
-            <label for="aLeftYellow">Rẽ trái vàng</label>
-            <input id="aLeftYellow" type="number" min="0" step="100">
+        <h2>Chu kỳ theo trụ (giây)</h2>
+        <div class="small">Nhập số giây cho từng đèn. Thanh màu sẽ tự co giãn theo giá trị.</div>
+        <div class="timing-table">
+          <div class="pole-block" data-pole="1">
+            <div class="pole-title" id="pole-name-1">Trụ 1</div>
+            <div class="pole-lane">
+              <div class="lane-label">Thẳng</div>
+              <div class="lane-inputs">
+                <div class="input-group"><label>G</label><input id="p1-sg" type="number" min="0" step="1"></div>
+                <div class="input-group"><label>Y</label><input id="p1-sy" type="number" min="0" step="1"></div>
+                <div class="input-group"><label>R</label><input id="p1-sr" type="number" min="0" step="1"></div>
+              </div>
+              <div class="lane-bar" id="p1-straight-bar">
+                <div class="bar-seg green" id="p1-sg-bar">0s</div>
+                <div class="bar-seg yellow" id="p1-sy-bar">0s</div>
+                <div class="bar-seg red" id="p1-sr-bar">0s</div>
+              </div>
+            </div>
+            <div class="pole-lane">
+              <div class="lane-label">Rẽ trái</div>
+              <div class="lane-inputs four">
+                <div class="input-group"><label>R1</label><input id="p1-lr1" type="number" min="0" step="1"></div>
+                <div class="input-group"><label>G</label><input id="p1-lg" type="number" min="0" step="1"></div>
+                <div class="input-group"><label>Y</label><input id="p1-ly" type="number" min="0" step="1"></div>
+                <div class="input-group"><label>R2</label><input id="p1-lr2" type="number" min="0" step="1"></div>
+              </div>
+              <div class="lane-bar" id="p1-left-bar">
+                <div class="bar-seg red" id="p1-lr1-bar">0s</div>
+                <div class="bar-seg green" id="p1-lg-bar">0s</div>
+                <div class="bar-seg yellow" id="p1-ly-bar">0s</div>
+                <div class="bar-seg red" id="p1-lr2-bar">0s</div>
+              </div>
+            </div>
+            <div class="pole-toggle">
+              <button class="secondary left-toggle" id="p1-left-toggle" onclick="toggleLeft(1)">Bật</button>
+            </div>
           </div>
-          <div>
-            <div class="small">Hướng 3-4 (B)</div>
-            <label for="bGreen">Thẳng xanh</label>
-            <input id="bGreen" type="number" min="0" step="100">
-            <label for="bYellow">Thẳng vàng</label>
-            <input id="bYellow" type="number" min="0" step="100">
-            <label for="bLeftGreen">Rẽ trái xanh</label>
-            <input id="bLeftGreen" type="number" min="0" step="100">
-            <label for="bLeftYellow">Rẽ trái vàng</label>
-            <input id="bLeftYellow" type="number" min="0" step="100">
+
+          <div class="pole-block" data-pole="2">
+            <div class="pole-title" id="pole-name-2">Trụ 2</div>
+            <div class="pole-lane">
+              <div class="lane-label">Thẳng</div>
+              <div class="lane-inputs">
+                <div class="input-group"><label>G</label><input id="p2-sg" type="number" min="0" step="1"></div>
+                <div class="input-group"><label>Y</label><input id="p2-sy" type="number" min="0" step="1"></div>
+                <div class="input-group"><label>R</label><input id="p2-sr" type="number" min="0" step="1"></div>
+              </div>
+              <div class="lane-bar" id="p2-straight-bar">
+                <div class="bar-seg green" id="p2-sg-bar">0s</div>
+                <div class="bar-seg yellow" id="p2-sy-bar">0s</div>
+                <div class="bar-seg red" id="p2-sr-bar">0s</div>
+              </div>
+            </div>
+            <div class="pole-lane">
+              <div class="lane-label">Rẽ trái</div>
+              <div class="lane-inputs four">
+                <div class="input-group"><label>R1</label><input id="p2-lr1" type="number" min="0" step="1"></div>
+                <div class="input-group"><label>G</label><input id="p2-lg" type="number" min="0" step="1"></div>
+                <div class="input-group"><label>Y</label><input id="p2-ly" type="number" min="0" step="1"></div>
+                <div class="input-group"><label>R2</label><input id="p2-lr2" type="number" min="0" step="1"></div>
+              </div>
+              <div class="lane-bar" id="p2-left-bar">
+                <div class="bar-seg red" id="p2-lr1-bar">0s</div>
+                <div class="bar-seg green" id="p2-lg-bar">0s</div>
+                <div class="bar-seg yellow" id="p2-ly-bar">0s</div>
+                <div class="bar-seg red" id="p2-lr2-bar">0s</div>
+              </div>
+            </div>
+            <div class="pole-toggle">
+              <button class="secondary left-toggle" id="p2-left-toggle" onclick="toggleLeft(2)">Bật</button>
+            </div>
+          </div>
+
+          <div class="pole-block" data-pole="3">
+            <div class="pole-title" id="pole-name-3">Trụ 3</div>
+            <div class="pole-lane">
+              <div class="lane-label">Thẳng</div>
+              <div class="lane-inputs">
+                <div class="input-group"><label>G</label><input id="p3-sg" type="number" min="0" step="1"></div>
+                <div class="input-group"><label>Y</label><input id="p3-sy" type="number" min="0" step="1"></div>
+                <div class="input-group"><label>R</label><input id="p3-sr" type="number" min="0" step="1"></div>
+              </div>
+              <div class="lane-bar" id="p3-straight-bar">
+                <div class="bar-seg green" id="p3-sg-bar">0s</div>
+                <div class="bar-seg yellow" id="p3-sy-bar">0s</div>
+                <div class="bar-seg red" id="p3-sr-bar">0s</div>
+              </div>
+            </div>
+            <div class="pole-lane">
+              <div class="lane-label">Rẽ trái</div>
+              <div class="lane-inputs four">
+                <div class="input-group"><label>R1</label><input id="p3-lr1" type="number" min="0" step="1"></div>
+                <div class="input-group"><label>G</label><input id="p3-lg" type="number" min="0" step="1"></div>
+                <div class="input-group"><label>Y</label><input id="p3-ly" type="number" min="0" step="1"></div>
+                <div class="input-group"><label>R2</label><input id="p3-lr2" type="number" min="0" step="1"></div>
+              </div>
+              <div class="lane-bar" id="p3-left-bar">
+                <div class="bar-seg red" id="p3-lr1-bar">0s</div>
+                <div class="bar-seg green" id="p3-lg-bar">0s</div>
+                <div class="bar-seg yellow" id="p3-ly-bar">0s</div>
+                <div class="bar-seg red" id="p3-lr2-bar">0s</div>
+              </div>
+            </div>
+            <div class="pole-toggle">
+              <button class="secondary left-toggle" id="p3-left-toggle" onclick="toggleLeft(3)">Bật</button>
+            </div>
+          </div>
+
+          <div class="pole-block" data-pole="4">
+            <div class="pole-title" id="pole-name-4">Trụ 4</div>
+            <div class="pole-lane">
+              <div class="lane-label">Thẳng</div>
+              <div class="lane-inputs">
+                <div class="input-group"><label>G</label><input id="p4-sg" type="number" min="0" step="1"></div>
+                <div class="input-group"><label>Y</label><input id="p4-sy" type="number" min="0" step="1"></div>
+                <div class="input-group"><label>R</label><input id="p4-sr" type="number" min="0" step="1"></div>
+              </div>
+              <div class="lane-bar" id="p4-straight-bar">
+                <div class="bar-seg green" id="p4-sg-bar">0s</div>
+                <div class="bar-seg yellow" id="p4-sy-bar">0s</div>
+                <div class="bar-seg red" id="p4-sr-bar">0s</div>
+              </div>
+            </div>
+            <div class="pole-lane">
+              <div class="lane-label">Rẽ trái</div>
+              <div class="lane-inputs four">
+                <div class="input-group"><label>R1</label><input id="p4-lr1" type="number" min="0" step="1"></div>
+                <div class="input-group"><label>G</label><input id="p4-lg" type="number" min="0" step="1"></div>
+                <div class="input-group"><label>Y</label><input id="p4-ly" type="number" min="0" step="1"></div>
+                <div class="input-group"><label>R2</label><input id="p4-lr2" type="number" min="0" step="1"></div>
+              </div>
+              <div class="lane-bar" id="p4-left-bar">
+                <div class="bar-seg red" id="p4-lr1-bar">0s</div>
+                <div class="bar-seg green" id="p4-lg-bar">0s</div>
+                <div class="bar-seg yellow" id="p4-ly-bar">0s</div>
+                <div class="bar-seg red" id="p4-lr2-bar">0s</div>
+              </div>
+            </div>
+            <div class="pole-toggle">
+              <button class="secondary left-toggle" id="p4-left-toggle" onclick="toggleLeft(4)">Bật</button>
+            </div>
           </div>
         </div>
-        <button onclick="saveTiming()">Lưu chu kỳ tự động</button>
-        <button class="secondary" onclick="syncModbus()">Đồng bộ Modbus</button>
+        <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:10px;">
+          <button onclick="savePoleTiming()">Lưu cấu hình trụ</button>
+          <button class="secondary" onclick="syncModbus()">Đồng bộ Modbus</button>
+          <button class="secondary" onclick="disableAllLeft()">Tắt toàn bộ rẽ trái</button>
+        </div>
         <div class="status" id="modbusSyncStatus"></div>
       </div>
 
@@ -642,6 +782,12 @@
       directionB1Name: 'Hướng 3',
       directionB2Name: 'Hướng 4'
     };
+    var poleTiming = [
+      { sg: 0, sy: 0, sr: 0, lg: 0, ly: 0, lr1: 0, lr2: 0, leftEnabled: true },
+      { sg: 0, sy: 0, sr: 0, lg: 0, ly: 0, lr1: 0, lr2: 0, leftEnabled: true },
+      { sg: 0, sy: 0, sr: 0, lg: 0, ly: 0, lr1: 0, lr2: 0, leftEnabled: true },
+      { sg: 0, sy: 0, sr: 0, lg: 0, ly: 0, lr1: 0, lr2: 0, leftEnabled: true }
+    ];
 
     function getDirectionName(idx) {
       if (idx === 1) return currentConfig.directionA1Name || 'Hướng 1';
@@ -685,6 +831,8 @@
         if (meta) meta.textContent = '';
         let controlLabel = document.getElementById('c-label-direction-' + i);
         if (controlLabel) controlLabel.textContent = getDirectionName(i);
+        let poleLabel = document.getElementById('pole-name-' + i);
+        if (poleLabel) poleLabel.textContent = 'Trụ ' + getDirectionName(i);
       }
     }
 
@@ -1061,6 +1209,143 @@
           showStatus('Lưu chu kỳ tự động: ' + t, t !== 'OK');
         })
         .catch(function () { showStatus('Lỗi gọi /setTiming', true); });
+    }
+
+    function parseSeconds(value) {
+      var num = parseInt(value, 10);
+      if (!isFinite(num) || num < 0) return 0;
+      return num;
+    }
+
+    function updateSegment(segId, value) {
+      var seg = document.getElementById(segId);
+      if (!seg) return;
+      var size = value > 0 ? value : 0.1;
+      seg.style.flexGrow = size;
+      seg.textContent = value + 's';
+    }
+
+    function applyLeftEnabled(index) {
+      var enabled = poleTiming[index].leftEnabled;
+      var btn = document.getElementById('p' + (index + 1) + '-left-toggle');
+      if (btn) {
+        btn.textContent = enabled ? 'Bật' : 'Tắt';
+        if (enabled) btn.classList.remove('off');
+        else btn.classList.add('off');
+      }
+
+      ['lr1', 'lg', 'ly', 'lr2'].forEach(function (field) {
+        var input = document.getElementById('p' + (index + 1) + '-' + field);
+        if (input) input.disabled = !enabled;
+      });
+
+      var leftBar = document.getElementById('p' + (index + 1) + '-left-bar');
+      if (leftBar) {
+        if (enabled) leftBar.classList.remove('off');
+        else leftBar.classList.add('off');
+      }
+    }
+
+    function updatePoleBars(index) {
+      var poleId = index + 1;
+      poleTiming[index].sg = parseSeconds(document.getElementById('p' + poleId + '-sg').value);
+      poleTiming[index].sy = parseSeconds(document.getElementById('p' + poleId + '-sy').value);
+      poleTiming[index].sr = parseSeconds(document.getElementById('p' + poleId + '-sr').value);
+      poleTiming[index].lr1 = parseSeconds(document.getElementById('p' + poleId + '-lr1').value);
+      poleTiming[index].lr2 = parseSeconds(document.getElementById('p' + poleId + '-lr2').value);
+      poleTiming[index].lg = parseSeconds(document.getElementById('p' + poleId + '-lg').value);
+      poleTiming[index].ly = parseSeconds(document.getElementById('p' + poleId + '-ly').value);
+
+      updateSegment('p' + poleId + '-sg-bar', poleTiming[index].sg);
+      updateSegment('p' + poleId + '-sy-bar', poleTiming[index].sy);
+      updateSegment('p' + poleId + '-sr-bar', poleTiming[index].sr);
+      updateSegment('p' + poleId + '-lr1-bar', poleTiming[index].leftEnabled ? poleTiming[index].lr1 : 0);
+      updateSegment('p' + poleId + '-lg-bar', poleTiming[index].leftEnabled ? poleTiming[index].lg : 0);
+      updateSegment('p' + poleId + '-ly-bar', poleTiming[index].leftEnabled ? poleTiming[index].ly : 0);
+      updateSegment('p' + poleId + '-lr2-bar', poleTiming[index].leftEnabled ? poleTiming[index].lr2 : 0);
+    }
+
+    function bindPoleInputEvents() {
+      for (let i = 0; i < 4; ++i) {
+        ['sg', 'sy', 'sr', 'lr1', 'lg', 'ly', 'lr2'].forEach(function (field) {
+          var input = document.getElementById('p' + (i + 1) + '-' + field);
+          if (input) {
+            input.addEventListener('input', function () {
+              updatePoleBars(i);
+            });
+          }
+        });
+      }
+    }
+
+    function loadPoleTiming() {
+      fetch('/getPoleTiming')
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          for (let i = 0; i < 4; ++i) {
+            var key = 'p' + (i + 1);
+            var item = data[key] || {};
+            poleTiming[i] = {
+              sg: parseSeconds(item.sg),
+              sy: parseSeconds(item.sy),
+              sr: parseSeconds(item.sr),
+              lg: parseSeconds(item.lg),
+              ly: parseSeconds(item.ly),
+              lr1: parseSeconds(item.lr1 || item.lr),
+              lr2: parseSeconds(item.lr2),
+              leftEnabled: item.leftEnabled !== false
+            };
+
+            document.getElementById('p' + (i + 1) + '-sg').value = poleTiming[i].sg;
+            document.getElementById('p' + (i + 1) + '-sy').value = poleTiming[i].sy;
+            document.getElementById('p' + (i + 1) + '-sr').value = poleTiming[i].sr;
+            document.getElementById('p' + (i + 1) + '-lr1').value = poleTiming[i].lr1;
+            document.getElementById('p' + (i + 1) + '-lg').value = poleTiming[i].lg;
+            document.getElementById('p' + (i + 1) + '-ly').value = poleTiming[i].ly;
+            document.getElementById('p' + (i + 1) + '-lr2').value = poleTiming[i].lr2;
+            applyLeftEnabled(i);
+            updatePoleBars(i);
+          }
+        })
+        .catch(function () { showStatus('Không lấy được /getPoleTiming', true); });
+    }
+
+    function savePoleTiming() {
+      var params = [];
+      for (let i = 0; i < 4; ++i) {
+        updatePoleBars(i);
+        params.push('p' + (i + 1) + 'sg=' + encodeURIComponent(poleTiming[i].sg));
+        params.push('p' + (i + 1) + 'sy=' + encodeURIComponent(poleTiming[i].sy));
+        params.push('p' + (i + 1) + 'sr=' + encodeURIComponent(poleTiming[i].sr));
+        params.push('p' + (i + 1) + 'lg=' + encodeURIComponent(poleTiming[i].lg));
+        params.push('p' + (i + 1) + 'ly=' + encodeURIComponent(poleTiming[i].ly));
+        params.push('p' + (i + 1) + 'lr1=' + encodeURIComponent(poleTiming[i].lr1));
+        params.push('p' + (i + 1) + 'lr2=' + encodeURIComponent(poleTiming[i].lr2));
+        params.push('p' + (i + 1) + 'left=' + (poleTiming[i].leftEnabled ? '1' : '0'));
+      }
+
+      fetch('/setPoleTiming?' + params.join('&'))
+        .then(function (r) { return r.text(); })
+        .then(function (t) {
+          showStatus('Lưu cấu hình trụ: ' + t, t !== 'OK');
+        })
+        .catch(function () { showStatus('Lỗi gọi /setPoleTiming', true); });
+    }
+
+    function toggleLeft(poleId) {
+      var index = poleId - 1;
+      poleTiming[index].leftEnabled = !poleTiming[index].leftEnabled;
+      applyLeftEnabled(index);
+      updatePoleBars(index);
+    }
+
+    function disableAllLeft() {
+      for (let i = 0; i < 4; ++i) {
+        poleTiming[i].leftEnabled = false;
+        applyLeftEnabled(i);
+        updatePoleBars(i);
+      }
+      savePoleTiming();
     }
 
     function syncModbus() {
@@ -1491,7 +1776,8 @@
         document.body.style.overflow = '';
         startStatusSocket();
         loadConfig();
-        loadTiming();
+        bindPoleInputEvents();
+        loadPoleTiming();
         initNav();
       }
 
@@ -1500,7 +1786,7 @@
         var pw = document.getElementById('loginPassword').value;
         var err = document.getElementById('loginError');
         // Đổi mật khẩu này cho phù hợp thực tế
-        if (pw === 'esp32admin') {
+        if (pw === '123') {
           unlockUI();
         } else {
           err.textContent = 'Sai mật khẩu!';

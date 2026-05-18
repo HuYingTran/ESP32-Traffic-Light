@@ -1,3 +1,43 @@
+#include <HTTPClient.h>
+extern void fetchRemoteConfig();
+  // API gọi lấy config từ server trung tâm
+  server.on("/fetchRemoteConfig", HTTP_GET, []() {
+    fetchRemoteConfig();
+    server.send(200, "text/plain", "OK");
+  });
+  // Tự động lấy config từ server trung tâm khi khởi động
+  fetchRemoteConfig();
+#include <ArduinoJson.h>
+// Nhận timing từ server trung tâm qua HTTP POST
+void handleSetRemotePoleTiming() {
+  if (!server.hasArg("plain")) {
+    server.send(400, "text/plain", "Missing body");
+    return;
+  }
+  StaticJsonDocument<1024> doc;
+  DeserializationError err = deserializeJson(doc, server.arg("plain"));
+  if (err) {
+    server.send(400, "text/plain", "JSON parse error");
+    return;
+  }
+  for (int i = 0; i < 4; ++i) {
+    String key = "p" + String(i + 1);
+    if (!doc.containsKey(key)) continue;
+    JsonObject item = doc[key];
+    g_poleTiming[i].straightGreen = item["sg"] | g_poleTiming[i].straightGreen;
+    g_poleTiming[i].straightYellow = item["sy"] | g_poleTiming[i].straightYellow;
+    g_poleTiming[i].straightRed = item["sr"] | g_poleTiming[i].straightRed;
+    g_poleTiming[i].leftRed1 = item["lr1"] | g_poleTiming[i].leftRed1;
+    g_poleTiming[i].leftGreen = item["lg"] | g_poleTiming[i].leftGreen;
+    g_poleTiming[i].leftYellow = item["ly"] | g_poleTiming[i].leftYellow;
+    g_poleTiming[i].leftRed2 = item["lr2"] | g_poleTiming[i].leftRed2;
+    g_poleTiming[i].leftEnabled = item.containsKey("leftEnabled") ? (item["leftEnabled"] != 0) : g_poleTiming[i].leftEnabled;
+  }
+  saveConfig();
+  server.send(200, "text/plain", "OK");
+}
+  // API nhận timing từ server trung tâm
+  server.on("/setRemotePoleTiming", HTTP_POST, handleSetRemotePoleTiming);
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WebServer.h>
@@ -62,6 +102,17 @@ struct TimingProfile {
   unsigned long bLeftYellow;
 };
 
+struct PoleTiming {
+  uint16_t straightGreen;
+  uint16_t straightYellow;
+  uint16_t straightRed;
+  uint16_t leftRed1;
+  uint16_t leftGreen;
+  uint16_t leftYellow;
+  uint16_t leftRed2;
+  bool leftEnabled;
+};
+
 static const TimingProfile kDefaultTiming = {
   8000,
   2000,
@@ -113,10 +164,12 @@ struct AppConfig {
 
 static AppConfig g_config;
 static TimingProfile g_timing = kDefaultTiming;
+static PoleTiming g_poleTiming[4];
 
 // Khai báo trước để dùng trong các hàm phía trên
 static void saveConfig();
-static void buildPoleTimingRegs(bool groupA, uint16_t regs[6]);
+static void initPoleTimingDefaults();
+static void buildPoleTimingRegs(const PoleTiming &pole, uint16_t regs[6]);
 static bool syncModbusTiming(String &message);
 
 static const char *modeToString(ControlMode mode)
@@ -171,44 +224,67 @@ static uint16_t toSecondsClamped(unsigned long ms)
   return static_cast<uint16_t>(sec);
 }
 
-static void buildPoleTimingRegs(bool groupA, uint16_t regs[6])
+static void setPoleTimingFromGroup(size_t idx, bool groupA, unsigned long totalMs)
 {
   unsigned long straightGreen = groupA ? g_timing.aGreen : g_timing.bGreen;
   unsigned long straightYellow = groupA ? g_timing.aYellow : g_timing.bYellow;
   unsigned long leftGreen = groupA ? g_timing.aLeftGreen : g_timing.bLeftGreen;
   unsigned long leftYellow = groupA ? g_timing.aLeftYellow : g_timing.bLeftYellow;
+  unsigned long straightRed = totalMs - straightGreen - straightYellow;
+  unsigned long leftRed = totalMs - leftGreen - leftYellow;
 
-  unsigned long straightRed = groupA
-    ? (g_timing.aLeftGreen + g_timing.aLeftYellow + g_timing.bGreen + g_timing.bYellow + g_timing.bLeftGreen + g_timing.bLeftYellow)
-    : (g_timing.bLeftGreen + g_timing.bLeftYellow + g_timing.aGreen + g_timing.aYellow + g_timing.aLeftGreen + g_timing.aLeftYellow);
+  g_poleTiming[idx].straightGreen = toSecondsClamped(straightGreen);
+  g_poleTiming[idx].straightYellow = toSecondsClamped(straightYellow);
+  g_poleTiming[idx].straightRed = toSecondsClamped(straightRed);
+  g_poleTiming[idx].leftGreen = toSecondsClamped(leftGreen);
+  g_poleTiming[idx].leftYellow = toSecondsClamped(leftYellow);
+  g_poleTiming[idx].leftRed1 = toSecondsClamped(leftRed);
+  g_poleTiming[idx].leftRed2 = 0;
+  g_poleTiming[idx].leftEnabled = true;
+}
 
-  unsigned long leftRed = groupA
-    ? (g_timing.aGreen + g_timing.aYellow + g_timing.bGreen + g_timing.bYellow + g_timing.bLeftGreen + g_timing.bLeftYellow)
-    : (g_timing.bGreen + g_timing.bYellow + g_timing.aGreen + g_timing.aYellow + g_timing.aLeftGreen + g_timing.aLeftYellow);
+static void initPoleTimingDefaults()
+{
+  unsigned long totalMs = g_timing.aGreen + g_timing.aYellow + g_timing.aLeftGreen + g_timing.aLeftYellow +
+                          g_timing.bGreen + g_timing.bYellow + g_timing.bLeftGreen + g_timing.bLeftYellow;
+  setPoleTimingFromGroup(0, true, totalMs);
+  setPoleTimingFromGroup(1, true, totalMs);
+  setPoleTimingFromGroup(2, false, totalMs);
+  setPoleTimingFromGroup(3, false, totalMs);
+}
 
-  // Order: straightGreen, straightYellow, straightRed, leftGreen, leftYellow, leftRed (seconds)
-  regs[0] = toSecondsClamped(straightGreen);
-  regs[1] = toSecondsClamped(straightYellow);
-  regs[2] = toSecondsClamped(straightRed);
-  regs[3] = toSecondsClamped(leftGreen);
-  regs[4] = toSecondsClamped(leftYellow);
-  regs[5] = toSecondsClamped(leftRed);
+static void buildPoleTimingRegs(const PoleTiming &pole, uint16_t regs[8])
+{
+  // Order: straightGreen, straightYellow, straightRed, leftRed1, leftGreen, leftYellow, leftRed2, timestamp (seconds)
+  regs[0] = pole.straightGreen;
+  regs[1] = pole.straightYellow;
+  regs[2] = pole.straightRed;
+  regs[3] = pole.leftEnabled ? pole.leftRed1 : 0;
+  regs[4] = pole.leftEnabled ? pole.leftGreen : 0;
+  regs[5] = pole.leftEnabled ? pole.leftYellow : 0;
+  regs[6] = pole.leftEnabled ? pole.leftRed2 : 0;
+  regs[7] = (uint16_t)(millis() / 1000); // timestamp (giây)
 }
 
 static bool syncModbusTiming(String &message)
 {
   String failed;
-  uint16_t regs[6];
+  uint16_t regs[8];
 
   for (size_t i = 0; i < kModbusSlaveCount; ++i) {
-    bool groupA = (i < 2);
-    buildPoleTimingRegs(groupA, regs);
-    g_modbus.begin(kModbusSlaveIds[i], ModbusSerial);
-    g_modbus.clearTransmitBuffer();
-    for (uint8_t r = 0; r < 6; ++r) {
+    buildPoleTimingRegs(g_poleTiming[i], regs);
+    Serial.print(F("[Modbus] Slave "));
+    Serial.print(kModbusSlaveIds[i]);
+    Serial.print(F(": "));
+    for (uint8_t r = 0; r < 8; ++r) {
+      Serial.print(regs[r]);
+      if (r < 7) Serial.print(F(", "));
       g_modbus.setTransmitBuffer(r, regs[r]);
     }
-    uint8_t result = g_modbus.writeMultipleRegisters(kModbusStartReg, 6);
+    Serial.println();
+    g_modbus.begin(kModbusSlaveIds[i], ModbusSerial);
+    g_modbus.clearTransmitBuffer();
+    uint8_t result = g_modbus.writeMultipleRegisters(kModbusStartReg, 8);
     if (result != g_modbus.ku8MBSuccess) {
       if (failed.length() > 0) failed += ',';
       failed += String(kModbusSlaveIds[i]) + "(err=" + String(result) + ")";
@@ -506,6 +582,7 @@ static void loadConfig()
   g_config.lat      = 0.0f;
   g_config.lon      = 0.0f;
   g_timing = kDefaultTiming;
+  initPoleTimingDefaults();
 
   if (!SPIFFS.exists("/config.txt")) {
     Serial.println(F("[CFG] /config.txt not found, using defaults"));
@@ -517,6 +594,11 @@ static void loadConfig()
     Serial.println(F("[CFG] Failed to open /config.txt"));
     return;
   }
+
+  bool poleTimingLoaded = false;
+  bool leftRedSplitLoaded[4] = {false, false, false, false};
+  uint16_t legacyLeftRed[4] = {0, 0, 0, 0};
+  bool legacyLeftRedSet[4] = {false, false, false, false};
 
   while (f.available()) {
     String line = f.readStringUntil('\n');
@@ -553,8 +635,55 @@ static void loadConfig()
     else if (key == "b_yellow") g_timing.bYellow = val.toInt();
     else if (key == "b_left_green") g_timing.bLeftGreen = val.toInt();
     else if (key == "b_left_yellow") g_timing.bLeftYellow = val.toInt();
+    else if (key == "p1_sg") { g_poleTiming[0].straightGreen = val.toInt(); poleTimingLoaded = true; }
+    else if (key == "p1_sy") g_poleTiming[0].straightYellow = val.toInt();
+    else if (key == "p1_sr") g_poleTiming[0].straightRed = val.toInt();
+    else if (key == "p1_lg") g_poleTiming[0].leftGreen = val.toInt();
+    else if (key == "p1_ly") g_poleTiming[0].leftYellow = val.toInt();
+    else if (key == "p1_lr") { legacyLeftRed[0] = val.toInt(); legacyLeftRedSet[0] = true; }
+    else if (key == "p1_lr1") { g_poleTiming[0].leftRed1 = val.toInt(); leftRedSplitLoaded[0] = true; }
+    else if (key == "p1_lr2") { g_poleTiming[0].leftRed2 = val.toInt(); leftRedSplitLoaded[0] = true; }
+    else if (key == "p1_left") g_poleTiming[0].leftEnabled = (val.toInt() != 0);
+    else if (key == "p2_sg") { g_poleTiming[1].straightGreen = val.toInt(); poleTimingLoaded = true; }
+    else if (key == "p2_sy") g_poleTiming[1].straightYellow = val.toInt();
+    else if (key == "p2_sr") g_poleTiming[1].straightRed = val.toInt();
+    else if (key == "p2_lg") g_poleTiming[1].leftGreen = val.toInt();
+    else if (key == "p2_ly") g_poleTiming[1].leftYellow = val.toInt();
+    else if (key == "p2_lr") { legacyLeftRed[1] = val.toInt(); legacyLeftRedSet[1] = true; }
+    else if (key == "p2_lr1") { g_poleTiming[1].leftRed1 = val.toInt(); leftRedSplitLoaded[1] = true; }
+    else if (key == "p2_lr2") { g_poleTiming[1].leftRed2 = val.toInt(); leftRedSplitLoaded[1] = true; }
+    else if (key == "p2_left") g_poleTiming[1].leftEnabled = (val.toInt() != 0);
+    else if (key == "p3_sg") { g_poleTiming[2].straightGreen = val.toInt(); poleTimingLoaded = true; }
+    else if (key == "p3_sy") g_poleTiming[2].straightYellow = val.toInt();
+    else if (key == "p3_sr") g_poleTiming[2].straightRed = val.toInt();
+    else if (key == "p3_lg") g_poleTiming[2].leftGreen = val.toInt();
+    else if (key == "p3_ly") g_poleTiming[2].leftYellow = val.toInt();
+    else if (key == "p3_lr") { legacyLeftRed[2] = val.toInt(); legacyLeftRedSet[2] = true; }
+    else if (key == "p3_lr1") { g_poleTiming[2].leftRed1 = val.toInt(); leftRedSplitLoaded[2] = true; }
+    else if (key == "p3_lr2") { g_poleTiming[2].leftRed2 = val.toInt(); leftRedSplitLoaded[2] = true; }
+    else if (key == "p3_left") g_poleTiming[2].leftEnabled = (val.toInt() != 0);
+    else if (key == "p4_sg") { g_poleTiming[3].straightGreen = val.toInt(); poleTimingLoaded = true; }
+    else if (key == "p4_sy") g_poleTiming[3].straightYellow = val.toInt();
+    else if (key == "p4_sr") g_poleTiming[3].straightRed = val.toInt();
+    else if (key == "p4_lg") g_poleTiming[3].leftGreen = val.toInt();
+    else if (key == "p4_ly") g_poleTiming[3].leftYellow = val.toInt();
+    else if (key == "p4_lr") { legacyLeftRed[3] = val.toInt(); legacyLeftRedSet[3] = true; }
+    else if (key == "p4_lr1") { g_poleTiming[3].leftRed1 = val.toInt(); leftRedSplitLoaded[3] = true; }
+    else if (key == "p4_lr2") { g_poleTiming[3].leftRed2 = val.toInt(); leftRedSplitLoaded[3] = true; }
+    else if (key == "p4_left") g_poleTiming[3].leftEnabled = (val.toInt() != 0);
   }
   f.close();
+
+  if (!poleTimingLoaded) {
+    initPoleTimingDefaults();
+  }
+
+  for (size_t i = 0; i < 4; ++i) {
+    if (!leftRedSplitLoaded[i] && legacyLeftRedSet[i]) {
+      g_poleTiming[i].leftRed1 = legacyLeftRed[i];
+      g_poleTiming[i].leftRed2 = 0;
+    }
+  }
 
   Serial.print(F("[CFG] Loaded SSID: "));
   Serial.println(g_config.wifiSsid);
@@ -597,6 +726,42 @@ static void saveConfig()
   f.println("b_yellow=" + String(g_timing.bYellow));
   f.println("b_left_green=" + String(g_timing.bLeftGreen));
   f.println("b_left_yellow=" + String(g_timing.bLeftYellow));
+  f.println("p1_sg=" + String(g_poleTiming[0].straightGreen));
+  f.println("p1_sy=" + String(g_poleTiming[0].straightYellow));
+  f.println("p1_sr=" + String(g_poleTiming[0].straightRed));
+  f.println("p1_lg=" + String(g_poleTiming[0].leftGreen));
+  f.println("p1_ly=" + String(g_poleTiming[0].leftYellow));
+  f.println("p1_lr1=" + String(g_poleTiming[0].leftRed1));
+  f.println("p1_lr2=" + String(g_poleTiming[0].leftRed2));
+  f.println("p1_lr=" + String(g_poleTiming[0].leftRed1 + g_poleTiming[0].leftRed2));
+  f.println("p1_left=" + String(g_poleTiming[0].leftEnabled ? 1 : 0));
+  f.println("p2_sg=" + String(g_poleTiming[1].straightGreen));
+  f.println("p2_sy=" + String(g_poleTiming[1].straightYellow));
+  f.println("p2_sr=" + String(g_poleTiming[1].straightRed));
+  f.println("p2_lg=" + String(g_poleTiming[1].leftGreen));
+  f.println("p2_ly=" + String(g_poleTiming[1].leftYellow));
+  f.println("p2_lr1=" + String(g_poleTiming[1].leftRed1));
+  f.println("p2_lr2=" + String(g_poleTiming[1].leftRed2));
+  f.println("p2_lr=" + String(g_poleTiming[1].leftRed1 + g_poleTiming[1].leftRed2));
+  f.println("p2_left=" + String(g_poleTiming[1].leftEnabled ? 1 : 0));
+  f.println("p3_sg=" + String(g_poleTiming[2].straightGreen));
+  f.println("p3_sy=" + String(g_poleTiming[2].straightYellow));
+  f.println("p3_sr=" + String(g_poleTiming[2].straightRed));
+  f.println("p3_lg=" + String(g_poleTiming[2].leftGreen));
+  f.println("p3_ly=" + String(g_poleTiming[2].leftYellow));
+  f.println("p3_lr1=" + String(g_poleTiming[2].leftRed1));
+  f.println("p3_lr2=" + String(g_poleTiming[2].leftRed2));
+  f.println("p3_lr=" + String(g_poleTiming[2].leftRed1 + g_poleTiming[2].leftRed2));
+  f.println("p3_left=" + String(g_poleTiming[2].leftEnabled ? 1 : 0));
+  f.println("p4_sg=" + String(g_poleTiming[3].straightGreen));
+  f.println("p4_sy=" + String(g_poleTiming[3].straightYellow));
+  f.println("p4_sr=" + String(g_poleTiming[3].straightRed));
+  f.println("p4_lg=" + String(g_poleTiming[3].leftGreen));
+  f.println("p4_ly=" + String(g_poleTiming[3].leftYellow));
+  f.println("p4_lr1=" + String(g_poleTiming[3].leftRed1));
+  f.println("p4_lr2=" + String(g_poleTiming[3].leftRed2));
+  f.println("p4_lr=" + String(g_poleTiming[3].leftRed1 + g_poleTiming[3].leftRed2));
+  f.println("p4_left=" + String(g_poleTiming[3].leftEnabled ? 1 : 0));
   f.close();
 
   Serial.println(F("[CFG] Saved /config.txt"));
@@ -745,6 +910,53 @@ void webApiBegin()
 
     saveConfig();
     setMode(ControlMode::AUTO);
+    server.send(200, "text/plain", "OK");
+  });
+
+  // /getPoleTiming: trả về JSON thời gian theo từng trụ (giây)
+  server.on("/getPoleTiming", []() {
+    Serial.println(F("[HTTP] GET /getPoleTiming"));
+
+    String json = "{";
+    for (size_t i = 0; i < 4; ++i) {
+      if (i > 0) json += ",";
+      String key = "p" + String(i + 1);
+      json += "\"" + key + "\":{";
+      json += "\"sg\":" + String(g_poleTiming[i].straightGreen) + ",";
+      json += "\"sy\":" + String(g_poleTiming[i].straightYellow) + ",";
+      json += "\"sr\":" + String(g_poleTiming[i].straightRed) + ",";
+      json += "\"lg\":" + String(g_poleTiming[i].leftGreen) + ",";
+      json += "\"ly\":" + String(g_poleTiming[i].leftYellow) + ",";
+      json += "\"lr1\":" + String(g_poleTiming[i].leftRed1) + ",";
+      json += "\"lr2\":" + String(g_poleTiming[i].leftRed2) + ",";
+      json += "\"leftEnabled\":" + String(g_poleTiming[i].leftEnabled ? "true" : "false");
+      json += "}";
+    }
+    json += "}";
+    server.send(200, "application/json", json);
+  });
+
+  // /setPoleTiming?p1sg=5&p1sy=2&p1sr=15&p1lg=3&p1ly=1&p1lr=11&p1left=1&...
+  server.on("/setPoleTiming", []() {
+    Serial.println(F("[HTTP] GET /setPoleTiming"));
+
+    for (size_t i = 0; i < 4; ++i) {
+      String prefix = "p" + String(i + 1);
+      if (server.hasArg(prefix + "sg")) g_poleTiming[i].straightGreen = server.arg(prefix + "sg").toInt();
+      if (server.hasArg(prefix + "sy")) g_poleTiming[i].straightYellow = server.arg(prefix + "sy").toInt();
+      if (server.hasArg(prefix + "sr")) g_poleTiming[i].straightRed = server.arg(prefix + "sr").toInt();
+      if (server.hasArg(prefix + "lg")) g_poleTiming[i].leftGreen = server.arg(prefix + "lg").toInt();
+      if (server.hasArg(prefix + "ly")) g_poleTiming[i].leftYellow = server.arg(prefix + "ly").toInt();
+      if (server.hasArg(prefix + "lr1")) g_poleTiming[i].leftRed1 = server.arg(prefix + "lr1").toInt();
+      if (server.hasArg(prefix + "lr2")) g_poleTiming[i].leftRed2 = server.arg(prefix + "lr2").toInt();
+      if (server.hasArg(prefix + "lr")) {
+        g_poleTiming[i].leftRed1 = server.arg(prefix + "lr").toInt();
+        g_poleTiming[i].leftRed2 = 0;
+      }
+      if (server.hasArg(prefix + "left")) g_poleTiming[i].leftEnabled = (server.arg(prefix + "left").toInt() != 0);
+    }
+
+    saveConfig();
     server.send(200, "text/plain", "OK");
   });
 
