@@ -570,6 +570,7 @@
           <button onclick="savePoleTiming()">Lưu cấu hình trụ</button>
           <button class="secondary" onclick="syncModbus()">Đồng bộ Modbus</button>
           <button class="secondary" onclick="disableAllLeft()">Tắt toàn bộ rẽ trái</button>
+          <button class="secondary" onclick="enableAllLeft()">Bật toàn bộ rẽ trái</button>
         </div>
         <div class="status" id="modbusSyncStatus"></div>
       </div>
@@ -1342,6 +1343,15 @@
     function disableAllLeft() {
       for (let i = 0; i < 4; ++i) {
         poleTiming[i].leftEnabled = false;
+        applyLeftEnabled(i);
+        updatePoleBars(i);
+      }
+      savePoleTiming();
+    }
+
+    function enableAllLeft() {
+      for (let i = 0; i < 4; ++i) {
+        poleTiming[i].leftEnabled = true;
         applyLeftEnabled(i);
         updatePoleBars(i);
       }

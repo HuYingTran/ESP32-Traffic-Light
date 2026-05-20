@@ -1,47 +1,9 @@
-#include <HTTPClient.h>
-extern void fetchRemoteConfig();
-  // API gọi lấy config từ server trung tâm
-  server.on("/fetchRemoteConfig", HTTP_GET, []() {
-    fetchRemoteConfig();
-    server.send(200, "text/plain", "OK");
-  });
-  // Tự động lấy config từ server trung tâm khi khởi động
-  fetchRemoteConfig();
-#include <ArduinoJson.h>
-// Nhận timing từ server trung tâm qua HTTP POST
-void handleSetRemotePoleTiming() {
-  if (!server.hasArg("plain")) {
-    server.send(400, "text/plain", "Missing body");
-    return;
-  }
-  StaticJsonDocument<1024> doc;
-  DeserializationError err = deserializeJson(doc, server.arg("plain"));
-  if (err) {
-    server.send(400, "text/plain", "JSON parse error");
-    return;
-  }
-  for (int i = 0; i < 4; ++i) {
-    String key = "p" + String(i + 1);
-    if (!doc.containsKey(key)) continue;
-    JsonObject item = doc[key];
-    g_poleTiming[i].straightGreen = item["sg"] | g_poleTiming[i].straightGreen;
-    g_poleTiming[i].straightYellow = item["sy"] | g_poleTiming[i].straightYellow;
-    g_poleTiming[i].straightRed = item["sr"] | g_poleTiming[i].straightRed;
-    g_poleTiming[i].leftRed1 = item["lr1"] | g_poleTiming[i].leftRed1;
-    g_poleTiming[i].leftGreen = item["lg"] | g_poleTiming[i].leftGreen;
-    g_poleTiming[i].leftYellow = item["ly"] | g_poleTiming[i].leftYellow;
-    g_poleTiming[i].leftRed2 = item["lr2"] | g_poleTiming[i].leftRed2;
-    g_poleTiming[i].leftEnabled = item.containsKey("leftEnabled") ? (item["leftEnabled"] != 0) : g_poleTiming[i].leftEnabled;
-  }
-  saveConfig();
-  server.send(200, "text/plain", "OK");
-}
-  // API nhận timing từ server trung tâm
-  server.on("/setRemotePoleTiming", HTTP_POST, handleSetRemotePoleTiming);
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WebServer.h>
 #include <WebSocketsServer.h>
+#include <HTTPClient.h>
+#include <ArduinoJson.h>
 #include <FS.h>
 #include <SPIFFS.h>
 #include <ModbusMaster.h>
@@ -49,23 +11,42 @@ void handleSetRemotePoleTiming() {
 #include "WebApi.h"
 
 // Cấu hình WiFi (thay bằng SSID/PASSWORD thực tế)
-static const char *WIFI_SSID = "Eup B48-2";
-static const char *WIFI_PASS = "0700253609";
+static const char *WIFI_SSID = "Cindy";
+static const char *WIFI_PASS = "Cindy2001s";
+static const char *FALLBACK_AP_SSID = "Smart_Trafic_01";
+static const char *FALLBACK_AP_PASS = "123456789";
 
 static WebServer server(80);
 static WebSocketsServer wsServer(81);
 static TrafficLightPole *g_poles = nullptr;
 static size_t g_poleCount = 0;
 static unsigned long g_wsLastMs = 0;
+static const int kStatusLedPin = 2;
+static bool g_wifiFallbackApMode = false;
+static bool g_ledBlinkState = false;
+static unsigned long g_ledLastToggleMs = 0;
+static const unsigned long kLedBlinkIntervalMs = 300;
+
+// Task handle cho heartbeat
+static TaskHandle_t g_heartbeatTaskHandle = nullptr;
+static QueueHandle_t g_heartbeatQueueHandle = nullptr;
+
+enum class HeartbeatTaskCommand : uint8_t {
+  FETCH_CONFIG = 1
+};
 
 static const uint8_t kModbusSlaveIds[] = {1, 2, 3, 4};
 static const size_t kModbusSlaveCount = sizeof(kModbusSlaveIds) / sizeof(kModbusSlaveIds[0]);
 static const uint16_t kModbusStartReg = 0x0000;
+static const uint16_t kModbusTimestampReg = 0x0008;
+static const unsigned long kModbusTimestampBootDelayMs = 2000;
+static const unsigned long kModbusTimestampPeriodMs = 30000;
 static const uint32_t kModbusBaud = 9600;
-static const int kModbusRxPin = 16;
-static const int kModbusTxPin = 17;
+static const int kModbusRxPin = 13;
+static const int kModbusTxPin = 14;
 static HardwareSerial ModbusSerial(1);
 static ModbusMaster g_modbus;
+static unsigned long g_modbusTimestampNextMs = 0;
 
 enum class ControlMode : uint8_t {
   AUTO,
@@ -166,11 +147,26 @@ static AppConfig g_config;
 static TimingProfile g_timing = kDefaultTiming;
 static PoleTiming g_poleTiming[4];
 
+// Địa chỉ server trung tâm (có thể chuyển vào config sau)
+static const char *REMOTE_SERVER_URL = "http://192.168.0.103:5001";
+static const char *NODE_ID = "nga_tu_1"; // ID của node ESP32 này
+
+// Heartbeat
+static uint32_t g_configVersion = 0; // Phiên bản config hiện tại
+static unsigned long g_heartbeatLastMs = 0; // Thời điểm gửi heartbeat cuối
+
 // Khai báo trước để dùng trong các hàm phía trên
 static void saveConfig();
 static void initPoleTimingDefaults();
-static void buildPoleTimingRegs(const PoleTiming &pole, uint16_t regs[6]);
+static void buildPoleTimingRegs(const PoleTiming &pole, size_t poleIndex, uint16_t regs[8]);
 static bool syncModbusTiming(String &message);
+static void syncModbusTimestampOffsets();
+static void fetchRemoteConfig();
+static void sendHeartbeatOnce();
+static void requestHeartbeatFetchConfig();
+static void startFallbackAccessPoint();
+static void updateStatusLed();
+static void handleSetRemotePoleTiming();
 
 static const char *modeToString(ControlMode mode)
 {
@@ -180,6 +176,37 @@ static const char *modeToString(ControlMode mode)
     case ControlMode::NIGHT:  return "NIGHT";
   }
   return "UNKNOWN";
+}
+
+static uint16_t modeToRegValue(ControlMode mode)
+{
+  switch (mode) {
+    case ControlMode::AUTO:   return 0;
+    case ControlMode::MANUAL: return 1;
+    case ControlMode::NIGHT:  return 2;
+  }
+  return 0;
+}
+
+static void applyManualColorToRegs(LightColor color, uint16_t &red, uint16_t &yellow, uint16_t &green)
+{
+  red = 0;
+  yellow = 0;
+  green = 0;
+
+  switch (color) {
+    case LightColor::RED:
+      red = 99;
+      break;
+    case LightColor::YELLOW:
+      yellow = 99;
+      break;
+    case LightColor::GREEN:
+      green = 99;
+      break;
+    case LightColor::OFF:
+      break;
+  }
 }
 
 static const char *phaseToString(PhaseState phase)
@@ -253,17 +280,91 @@ static void initPoleTimingDefaults()
   setPoleTimingFromGroup(3, false, totalMs);
 }
 
-static void buildPoleTimingRegs(const PoleTiming &pole, uint16_t regs[8])
+static void buildPoleTimingRegs(const PoleTiming &pole, size_t poleIndex, uint16_t regs[8])
 {
-  // Order: straightGreen, straightYellow, straightRed, leftRed1, leftGreen, leftYellow, leftRed2, timestamp (seconds)
-  regs[0] = pole.straightGreen;
-  regs[1] = pole.straightYellow;
-  regs[2] = pole.straightRed;
-  regs[3] = pole.leftEnabled ? pole.leftRed1 : 0;
-  regs[4] = pole.leftEnabled ? pole.leftGreen : 0;
-  regs[5] = pole.leftEnabled ? pole.leftYellow : 0;
-  regs[6] = pole.leftEnabled ? pole.leftRed2 : 0;
-  regs[7] = (uint16_t)(millis() / 1000); // timestamp (giây)
+  // Order: straightGreen, straightYellow, straightRed, leftRed1, leftGreen, leftYellow, leftRed2, mode
+  if (g_mode == ControlMode::MANUAL && poleIndex < 4) {
+    uint16_t straightRed = 0;
+    uint16_t straightYellow = 0;
+    uint16_t straightGreen = 0;
+    uint16_t leftRed = 0;
+    uint16_t leftYellow = 0;
+    uint16_t leftGreen = 0;
+
+    applyManualColorToRegs(g_manualStraight[poleIndex], straightRed, straightYellow, straightGreen);
+    applyManualColorToRegs(g_manualLeft[poleIndex], leftRed, leftYellow, leftGreen);
+
+    regs[0] = straightGreen;
+    regs[1] = straightYellow;
+    regs[2] = straightRed;
+    regs[3] = leftRed;
+    regs[4] = leftGreen;
+    regs[5] = leftYellow;
+    regs[6] = leftRed;
+  } else {
+    regs[0] = pole.straightGreen;
+    regs[1] = pole.straightYellow;
+    regs[2] = pole.straightRed;
+    regs[3] = pole.leftEnabled ? pole.leftRed1 : 0;
+    regs[4] = pole.leftEnabled ? pole.leftGreen : 0;
+    regs[5] = pole.leftEnabled ? pole.leftYellow : 0;
+    regs[6] = pole.leftEnabled ? pole.leftRed2 : 0;
+  }
+
+  regs[7] = modeToRegValue(g_mode);
+}
+
+// Tính CRC-16 Modbus (polynomial 0xA001)
+static uint16_t modbusCrc16(const uint8_t *data, size_t len)
+{
+  uint16_t crc = 0xFFFF;
+  for (size_t i = 0; i < len; ++i) {
+    crc ^= data[i];
+    for (uint8_t b = 0; b < 8; ++b) {
+      if (crc & 0x0001)
+        crc = (crc >> 1) ^ 0xA001;
+      else
+        crc >>= 1;
+    }
+  }
+  return crc;
+}
+
+// In khung truyền Modbus RTU FC=0x10 (Write Multiple Registers)
+static void printModbusTxFrame(uint8_t slaveId, uint16_t startReg, uint16_t qty, const uint16_t *regs)
+{
+  // Tính tổng kích thước frame: slave(1) + fc(1) + startReg(2) + qty(2) + byteCount(1) + data(2*qty) + crc(2)
+  size_t dataLen = qty * 2;
+  uint8_t frame[1 + 1 + 2 + 2 + 1 + 64 + 2]; // max 32 regs = 64 bytes data
+  size_t idx = 0;
+
+  frame[idx++] = slaveId;         // Slave address
+  frame[idx++] = 0x10;            // Function code: Write Multiple Registers
+  frame[idx++] = (startReg >> 8) & 0xFF;  // Starting register (hi)
+  frame[idx++] = startReg & 0xFF;         // Starting register (lo)
+  frame[idx++] = (qty >> 8) & 0xFF;       // Quantity of registers (hi)
+  frame[idx++] = qty & 0xFF;              // Quantity of registers (lo)
+  frame[idx++] = dataLen;                 // Byte count
+
+  // Register data (big-endian)
+  for (uint16_t r = 0; r < qty; ++r) {
+    frame[idx++] = (regs[r] >> 8) & 0xFF;
+    frame[idx++] = regs[r] & 0xFF;
+  }
+
+  // CRC-16 (little-endian: CRC lo trước, CRC hi sau)
+  uint16_t crc = modbusCrc16(frame, idx);
+  frame[idx++] = crc & 0xFF;
+  frame[idx++] = (crc >> 8) & 0xFF;
+
+  // In ra serial
+  Serial.printf("[MB] tx frame slave=%u fc=0x10 len=%u bytes:", slaveId, idx);
+  for (size_t i = 0; i < idx; ++i) {
+    Serial.print(' ');
+    if (frame[i] < 0x10) Serial.print('0');
+    Serial.print(frame[i], HEX);
+  }
+  Serial.println();
 }
 
 static bool syncModbusTiming(String &message)
@@ -272,7 +373,7 @@ static bool syncModbusTiming(String &message)
   uint16_t regs[8];
 
   for (size_t i = 0; i < kModbusSlaveCount; ++i) {
-    buildPoleTimingRegs(g_poleTiming[i], regs);
+    buildPoleTimingRegs(g_poleTiming[i], i, regs);
     Serial.print(F("[Modbus] Slave "));
     Serial.print(kModbusSlaveIds[i]);
     Serial.print(F(": "));
@@ -282,8 +383,13 @@ static bool syncModbusTiming(String &message)
       g_modbus.setTransmitBuffer(r, regs[r]);
     }
     Serial.println();
+
+    // In chi tiết khung truyền Modbus RTU
+    printModbusTxFrame(kModbusSlaveIds[i], kModbusStartReg, 8, regs);
+
     g_modbus.begin(kModbusSlaveIds[i], ModbusSerial);
-    g_modbus.clearTransmitBuffer();
+    // clearTransmitBuffer đã được gọi SAU khi setTransmitBuffer → xóa sạch data!
+    // Không cần clear nữa vì setTransmitBuffer đã ghi đúng vị trí
     uint8_t result = g_modbus.writeMultipleRegisters(kModbusStartReg, 8);
     if (result != g_modbus.ku8MBSuccess) {
       if (failed.length() > 0) failed += ',';
@@ -298,6 +404,39 @@ static bool syncModbusTiming(String &message)
 
   message = "OK";
   return true;
+}
+
+static void syncModbusTimestampOffsets()
+{
+  unsigned long baseSendMs = 0;
+
+  for (size_t i = 0; i < kModbusSlaveCount; ++i) {
+    unsigned long sendMs = millis();
+    if (i == 0) {
+      baseSendMs = sendMs;
+    }
+
+    unsigned long offsetMs = sendMs - baseSendMs;
+    if (offsetMs > 65535UL) offsetMs = 65535UL;
+    uint16_t timestampReg = static_cast<uint16_t>(offsetMs);
+
+    g_modbus.begin(kModbusSlaveIds[i], ModbusSerial);
+    g_modbus.setTransmitBuffer(0, timestampReg);
+    uint8_t result = g_modbus.writeMultipleRegisters(kModbusTimestampReg, 1);
+    if (result != g_modbus.ku8MBSuccess) {
+      // Fallback cho firmware slave chỉ hỗ trợ FC06.
+      result = g_modbus.writeSingleRegister(kModbusTimestampReg, timestampReg);
+    }
+
+    if (result == g_modbus.ku8MBSuccess) {
+      Serial.printf("[Modbus][TS] slave=%u offsetMs=%u\n", kModbusSlaveIds[i], timestampReg);
+    } else {
+      Serial.printf("[Modbus][TS] slave=%u err=%u\n", kModbusSlaveIds[i], result);
+    }
+
+    // Chừa khoảng nghỉ ngắn giữa các slave để bus ổn định hơn.
+    delay(2);
+  }
 }
 
 static void applyColorToGroup(uint16_t &red, uint16_t &yellow, uint16_t &green, LightColor color)
@@ -671,6 +810,7 @@ static void loadConfig()
     else if (key == "p4_lr1") { g_poleTiming[3].leftRed1 = val.toInt(); leftRedSplitLoaded[3] = true; }
     else if (key == "p4_lr2") { g_poleTiming[3].leftRed2 = val.toInt(); leftRedSplitLoaded[3] = true; }
     else if (key == "p4_left") g_poleTiming[3].leftEnabled = (val.toInt() != 0);
+    else if (key == "config_version") g_configVersion = val.toInt();
   }
   f.close();
 
@@ -762,14 +902,243 @@ static void saveConfig()
   f.println("p4_lr2=" + String(g_poleTiming[3].leftRed2));
   f.println("p4_lr=" + String(g_poleTiming[3].leftRed1 + g_poleTiming[3].leftRed2));
   f.println("p4_left=" + String(g_poleTiming[3].leftEnabled ? 1 : 0));
+  f.println("config_version=" + String(g_configVersion));
   f.close();
 
   Serial.println(F("[CFG] Saved /config.txt"));
 }
 
+// Nhận timing từ server trung tâm qua HTTP POST
+static void handleSetRemotePoleTiming()
+{
+  if (!server.hasArg("plain")) {
+    server.send(400, "text/plain", "Missing body");
+    return;
+  }
+  StaticJsonDocument<1024> doc;
+  DeserializationError err = deserializeJson(doc, server.arg("plain"));
+  if (err) {
+    server.send(400, "text/plain", "JSON parse error");
+    return;
+  }
+  for (int i = 0; i < 4; ++i) {
+    String key = "p" + String(i + 1);
+    if (!doc.containsKey(key)) continue;
+    JsonObject item = doc[key];
+    g_poleTiming[i].straightGreen = item["sg"] | g_poleTiming[i].straightGreen;
+    g_poleTiming[i].straightYellow = item["sy"] | g_poleTiming[i].straightYellow;
+    g_poleTiming[i].straightRed = item["sr"] | g_poleTiming[i].straightRed;
+    g_poleTiming[i].leftRed1 = item["lr1"] | g_poleTiming[i].leftRed1;
+    g_poleTiming[i].leftGreen = item["lg"] | g_poleTiming[i].leftGreen;
+    g_poleTiming[i].leftYellow = item["ly"] | g_poleTiming[i].leftYellow;
+    g_poleTiming[i].leftRed2 = item["lr2"] | g_poleTiming[i].leftRed2;
+    g_poleTiming[i].leftEnabled = item.containsKey("leftEnabled")
+                                      ? (item["leftEnabled"] != 0)
+                                      : g_poleTiming[i].leftEnabled;
+  }
+  saveConfig();
+  server.send(200, "text/plain", "OK");
+}
+
+// Gửi heartbeat lên server trung tâm mỗi 1 giây (chạy trong RTOS task)
+static void heartbeatTask(void *pvParameters)
+{
+  Serial.println(F("[Heartbeat] Task started"));
+
+  while (true) {
+    HeartbeatTaskCommand cmd;
+    if (g_heartbeatQueueHandle &&
+        xQueueReceive(g_heartbeatQueueHandle, &cmd, pdMS_TO_TICKS(1000)) == pdTRUE) {
+      if (cmd == HeartbeatTaskCommand::FETCH_CONFIG) {
+        fetchRemoteConfig();
+      }
+    }
+
+    sendHeartbeatOnce();
+  }
+}
+
+static void sendHeartbeatOnce()
+{
+  if (WiFi.status() != WL_CONNECTED) {
+    return;
+  }
+
+  HTTPClient http;
+  String url = String(REMOTE_SERVER_URL) + "/api/node/" + NODE_ID + "/heartbeat";
+  http.setTimeout(1500);
+  http.begin(url);
+  http.addHeader("Content-Type", "application/json");
+
+  // Xây dựng JSON heartbeat
+  StaticJsonDocument<1024> doc;
+  unsigned long now = millis();
+  doc["timestamp"] = (uint32_t)(now / 1000);
+  doc["config_version"] = g_configVersion;
+
+  JsonObject position = doc.createNestedObject("position");
+  position["lat"] = g_config.lat;
+  position["lon"] = g_config.lon;
+  position["name"] = g_config.intersectionName;
+
+  // Thêm trạng thái đèn 4 trụ
+  for (int i = 0; i < 4; ++i) {
+    String key = "p" + String(i + 1);
+    JsonObject pole = doc.createNestedObject(key);
+    pole["sg"] = g_poleTiming[i].straightGreen;
+    pole["sy"] = g_poleTiming[i].straightYellow;
+    pole["sr"] = g_poleTiming[i].straightRed;
+    pole["lr1"] = g_poleTiming[i].leftRed1;
+    pole["lg"] = g_poleTiming[i].leftGreen;
+    pole["ly"] = g_poleTiming[i].leftYellow;
+    pole["lr2"] = g_poleTiming[i].leftRed2;
+    pole["leftEnabled"] = g_poleTiming[i].leftEnabled ? 1 : 0;
+  }
+
+  doc["mode"] = modeToString(g_mode);
+
+  String payload;
+  serializeJson(doc, payload);
+
+  int code = http.POST(payload);
+  if (code == 200) {
+    String response = http.getString();
+    StaticJsonDocument<512> respDoc;
+    DeserializationError err = deserializeJson(respDoc, response);
+    if (!err) {
+      bool configChanged = respDoc["config_changed"] | false;
+      uint32_t newVersion = respDoc["config_version"] | g_configVersion;
+
+      if (configChanged) {
+        Serial.println(F("[Heartbeat] Config changed, fetching new config..."));
+        fetchRemoteConfig();
+        g_configVersion = newVersion;
+      }
+
+      // Debug: in heartbeat response
+      Serial.printf("[Heartbeat] v%d config_changed=%d\n", g_configVersion, configChanged);
+    }
+  } else {
+    Serial.printf("[Heartbeat] Failed: HTTP %d\n", code);
+  }
+  http.end();
+}
+
+static void requestHeartbeatFetchConfig()
+{
+  if (!g_heartbeatQueueHandle) {
+    return;
+  }
+
+  HeartbeatTaskCommand cmd = HeartbeatTaskCommand::FETCH_CONFIG;
+  xQueueSend(g_heartbeatQueueHandle, &cmd, 0);
+}
+
+static void startFallbackAccessPoint()
+{
+  WiFi.mode(WIFI_AP_STA);
+  bool apOk = WiFi.softAP(FALLBACK_AP_SSID, FALLBACK_AP_PASS);
+  if (!apOk) {
+    Serial.println(F("[WiFi] Failed to start fallback AP"));
+    return;
+  }
+
+  g_wifiFallbackApMode = true;
+  Serial.print(F("[WiFi] Fallback AP started: "));
+  Serial.println(FALLBACK_AP_SSID);
+  Serial.print(F("[WiFi] AP IP: "));
+  Serial.println(WiFi.softAPIP());
+}
+
+static void updateStatusLed()
+{
+  if (!g_wifiFallbackApMode) {
+    if (g_ledBlinkState) {
+      g_ledBlinkState = false;
+      digitalWrite(kStatusLedPin, LOW);
+    }
+    return;
+  }
+
+  unsigned long now = millis();
+  if (now - g_ledLastToggleMs < kLedBlinkIntervalMs) {
+    return;
+  }
+
+  g_ledLastToggleMs = now;
+  g_ledBlinkState = !g_ledBlinkState;
+  digitalWrite(kStatusLedPin, g_ledBlinkState ? HIGH : LOW);
+}
+
+// Lấy cấu hình từ server trung tâm (API mới theo node_id)
+static void fetchRemoteConfig()
+{
+  if (WiFi.status() != WL_CONNECTED) return;
+
+  HTTPClient http;
+  String url = String(REMOTE_SERVER_URL) + "/api/node/" + NODE_ID + "/config";
+  http.setTimeout(2500);
+  http.begin(url);
+  int code = http.GET();
+
+  if (code == 200) {
+    String payload = http.getString();
+    StaticJsonDocument<2048> doc;
+    DeserializationError err = deserializeJson(doc, payload);
+    if (!err) {
+      // Thông số timing
+      for (int i = 0; i < 4; ++i) {
+        String key = "p" + String(i + 1);
+        if (!doc.containsKey(key)) continue;
+        JsonObject item = doc[key];
+        g_poleTiming[i].straightGreen = item["sg"] | g_poleTiming[i].straightGreen;
+        g_poleTiming[i].straightYellow = item["sy"] | g_poleTiming[i].straightYellow;
+        g_poleTiming[i].straightRed = item["sr"] | g_poleTiming[i].straightRed;
+        g_poleTiming[i].leftRed1 = item["lr1"] | g_poleTiming[i].leftRed1;
+        g_poleTiming[i].leftGreen = item["lg"] | g_poleTiming[i].leftGreen;
+        g_poleTiming[i].leftYellow = item["ly"] | g_poleTiming[i].leftYellow;
+        g_poleTiming[i].leftRed2 = item["lr2"] | g_poleTiming[i].leftRed2;
+        g_poleTiming[i].leftEnabled = item.containsKey("leftEnabled")
+                                          ? (item["leftEnabled"] != 0)
+                                          : g_poleTiming[i].leftEnabled;
+      }
+      // Chế độ điều khiển
+      if (doc.containsKey("mode")) {
+        String mode = doc["mode"].as<String>();
+        if (mode == "AUTO") g_mode = ControlMode::AUTO;
+        else if (mode == "MANUAL") g_mode = ControlMode::MANUAL;
+        else if (mode == "NIGHT") g_mode = ControlMode::NIGHT;
+      }
+      // Thông số bản đồ (nếu có)
+      if (doc.containsKey("map")) {
+        JsonObject map = doc["map"];
+        g_config.intersectionName = map["name"] | g_config.intersectionName;
+        g_config.lat = map["lat"] | g_config.lat;
+        g_config.lon = map["lon"] | g_config.lon;
+      }
+      // Cập nhật version
+      if (doc.containsKey("config_version")) {
+        g_configVersion = doc["config_version"];
+      }
+
+      saveConfig();
+      Serial.println(F("[RemoteConfig] Đã cập nhật cấu hình từ server trung tâm"));
+    } else {
+      Serial.println(F("[RemoteConfig] JSON parse error"));
+    }
+  } else {
+    Serial.print(F("[RemoteConfig] Lỗi kết nối server trung tâm: "));
+    Serial.println(code);
+  }
+  http.end();
+}
+
 void webApiBegin()
 {
   setMode(ControlMode::AUTO);
+  g_modbusTimestampNextMs = millis() + kModbusTimestampBootDelayMs;
+  pinMode(kStatusLedPin, OUTPUT);
+  digitalWrite(kStatusLedPin, LOW);
 
   // Khởi động SPIFFS để đọc file HTML giao diện
   if (!SPIFFS.begin(true)) {
@@ -792,20 +1161,49 @@ void webApiBegin()
     const String pass = g_config.wifiPass.length() ? g_config.wifiPass : WIFI_PASS;
     WiFi.begin(ssid.c_str(), pass.c_str());
 
-    // Đợi kết nối WiFi (đơn giản)
-    while (WiFi.status() != WL_CONNECTED) {
+    // Đợi kết nối WiFi với timeout, tránh block vô hạn
+    const unsigned long connectStart = millis();
+    const unsigned long connectTimeoutMs = 15000;
+    while (WiFi.status() != WL_CONNECTED && (millis() - connectStart) < connectTimeoutMs) {
       delay(500);
       Serial.print('.');
     }
 
-    Serial.println();
-    Serial.print(F("[WiFi] Connected, IP: "));
-    Serial.println(WiFi.localIP());
+    if (WiFi.status() == WL_CONNECTED) {
+      Serial.println();
+      Serial.print(F("[WiFi] Connected, IP: "));
+      Serial.println(WiFi.localIP());
 
-    // Ghi nhận SSID đã kết nối thành công
-    addKnownWifi(WiFi.SSID());
+      // Ghi nhận SSID đã kết nối thành công
+      addKnownWifi(WiFi.SSID());
+
+      g_heartbeatQueueHandle = xQueueCreate(4, sizeof(HeartbeatTaskCommand));
+      if (!g_heartbeatQueueHandle) {
+        Serial.println(F("[Heartbeat] Failed to create queue"));
+      }
+
+      // Tạo RTOS task cho heartbeat (chạy độc lập, không block web server)
+      xTaskCreatePinnedToCore(
+        heartbeatTask,           // Task function
+        "HeartbeatTask",         // Name
+        8192,                    // Stack size (bytes)
+        NULL,                    // Parameters
+        1,                       // Priority (1 = low, 2 = normal, 3 = high)
+        &g_heartbeatTaskHandle,  // Task handle
+        0                        // Core (0 = PRO CPU, 1 = APP CPU)
+      );
+      Serial.println(F("[Heartbeat] RTOS task created on core 0"));
+
+      // Yêu cầu task heartbeat lấy config lần đầu sau khi đã khởi tạo xong
+      requestHeartbeatFetchConfig();
+    } else {
+      Serial.println();
+      Serial.println(F("[WiFi] Connect timeout, enabling fallback AP"));
+      startFallbackAccessPoint();
+    }
   } else {
     Serial.println(F("[WiFi] netMode=sim_only, bỏ qua kết nối WiFi (dùng cho SIM 4G ngoài)"));
+    startFallbackAccessPoint();
   }
 
   // --- API & giao diện web ---
@@ -960,7 +1358,17 @@ void webApiBegin()
     server.send(200, "text/plain", "OK");
   });
 
-  // /syncModbus: đồng bộ timing sang 4 slave Modbus RTU
+  // /fetchRemoteConfig: yêu cầu lấy lại config từ server trung tâm
+  server.on("/fetchRemoteConfig", HTTP_GET, []() {
+    Serial.println(F("[HTTP] GET /fetchRemoteConfig"));
+    requestHeartbeatFetchConfig();
+    server.send(200, "text/plain", "QUEUED");
+  });
+
+  // /setRemotePoleTiming: nhận timing từ server trung tâm qua HTTP POST
+  server.on("/setRemotePoleTiming", HTTP_POST, handleSetRemotePoleTiming);
+
+  // /syncModbus: đồng bộ timing + mode sang 4 slave Modbus RTU
   server.on("/syncModbus", []() {
     Serial.println(F("[HTTP] GET /syncModbus"));
 
@@ -1129,11 +1537,17 @@ void webApiSetTrafficLightPoles(TrafficLightPole *poles, size_t count)
 
 void webApiLoop()
 {
+  unsigned long now = millis();
+  if ((long)(now - g_modbusTimestampNextMs) >= 0) {
+    syncModbusTimestampOffsets();
+    g_modbusTimestampNextMs = now + kModbusTimestampPeriodMs;
+  }
+
   updateControlLoop();
   updatePolesFromState();
+  updateStatusLed();
   wsServer.loop();
 
-  unsigned long now = millis();
   if ((long)(now - g_wsLastMs) >= 0) {
     if (now - g_wsLastMs >= 1000) {
       g_wsLastMs = now;
